@@ -596,6 +596,7 @@ def main(argv):
     if command == 'show':
         return show()
     print('usage: reset_reason.py boot|ichwd|show', file=sys.stderr)
+    print('reset_reason.py, from os-watchdog (https://github.com/AbdelmonemAwad/os-watchdog)', file=sys.stderr)
     return 0
 
 
