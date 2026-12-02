@@ -170,6 +170,7 @@ status)
 	;;
 *)
 	echo "usage: watchdog.sh start|stop|restart|status" >&2
+	echo "watchdog.sh, from os-watchdog (https://github.com/AbdelmonemAwad/os-watchdog)" >&2
 	;;
 esac
 exit 0
