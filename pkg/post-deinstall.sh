@@ -1,5 +1,6 @@
 #!/bin/sh
-# Copyright (C) 2026 Abdelmonem Awad <eg2@live.com>. BSD 2-Clause License.
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>. BSD 2-Clause License.
 #
 # Run by pkg(8) after the files of os-watchdog have been removed; not during an upgrade. The timer
 # was disarmed by pre-deinstall. What is left is what pkg cannot know about: the entry this plugin
