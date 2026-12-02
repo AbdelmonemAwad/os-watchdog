@@ -10,6 +10,13 @@ only shows it.
 Plugin Changelog
 ================
 
+1.0.5
+
+* Source headers put right and checked, each release saved at Software
+  Heritage, and where the scripts come from in their usage
+* Official source and credit: a notice in the README, the full text in
+  NOTICE, and the origin lines in each source file's header
+
 1.0.4
 
 * each restart record says whether the hardware watchdog caused it - its
