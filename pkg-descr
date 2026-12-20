@@ -10,6 +10,11 @@ only shows it.
 Plugin Changelog
 ================
 
+1.0.5
+
+* Every source file names where it comes from and carries the project's
+  notice, and the scripts say so in their usage; nothing else changes
+
 1.0.4
 
 * each restart record says whether the hardware watchdog caused it - its

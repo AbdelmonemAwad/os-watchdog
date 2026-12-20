@@ -10,7 +10,7 @@
 # lines, or presenting such a work without them, infringes the author's copyright.
 #
 PLUGIN_NAME=		watchdog
-PLUGIN_VERSION=		1.0.4
+PLUGIN_VERSION=		1.0.5
 PLUGIN_COMMENT=		Hardware watchdog armed, and why the host last reset
 PLUGIN_MAINTAINER=	eg2@live.com
 
