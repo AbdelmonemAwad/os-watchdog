@@ -113,7 +113,7 @@ aside while they are installed:
   os-xgs-npu's hook runs first (start/06); this plugin's (start/07) takes os-xgs-npu's record of
   the boot instead of reading the register.
 
-When os-xgs-npu stops doing either is its owner's decision; nothing here changes it.
+When os-xgs-npu stops doing either is settled in os-xgs-npu; nothing here changes it.
 
 The page also shows, read only, os-xgs-npu's setting **When the fast path stops** in XGS: Settings
 (`xgs.general.fastpath_restart`) - what os-xgs-npu does when the coprocessor's fast path stops
@@ -271,10 +271,10 @@ and, when the release is ahead of what is installed, downloads the archive the m
 carries - the same script a hand install runs. A change merged on `main` reaches an installed
 firewall when it is released, not before.
 
-- **Signed releases** (since 2026-11-07). A release is installed only as its owner signed it. It carries
+- **Signed releases** (since 2026-11-07). A release is installed only as signed with the project's release key. It carries
   `os-watchdog-<tag>.tar.gz`, the tag's tree made by `git archive`; `release.json`, the manifest - the tag, its
   commit and date, the archive's SHA-256 and size; and `release.json.sig`, the manifest's Ed25519 signature, made by
-  the owner's private signing repository, never by this repository's CI. The public keys are installed in
+  the project's private signing repository, never by this repository's CI. The public keys are installed in
   `/usr/local/opnsense/scripts/watchdog/release-keys/`. A release whose signature does not verify with one of them,
   or whose archive is not the one signed, is not installed, and a release not signed is not offered. GitHub's API
   and npuforge.org's copy of it no longer choose what is installed, and the tag's commit is confirmed with GitHub
