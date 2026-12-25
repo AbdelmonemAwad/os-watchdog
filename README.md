@@ -35,16 +35,25 @@
 
 Arms the hardware watchdog of the host, so a host that stops running is reset by its own hardware instead of waiting for someone to pull the power - and reads from the chipset why the host last reset. OPNsense arms no watchdog of its own.
 
-> ~~**Planned - nothing here runs yet.** This repository was opened on 2026-10-22 to hold
-> Hardware Watchdog as a plugin of its own. No code has been written or moved into it, and there is no
-> release.~~
+> **1.0.5, the newest release (2026-12-20):** every source file names where it comes from and carries
+> the project's notice, and the scripts say so in their usage; nothing else changes
+> ([its notes](https://github.com/AbdelmonemAwad/os-watchdog/releases/tag/v1.0.5)).
 >
-> ~~**Written, not released (2026-10-22).** The code is here; there is no release, and it has not been
-> installed on an appliance yet. What was run is listed under [What is tested](#what-is-tested).~~
+> **1.0.4 (2026-11-18):** each restart record says whether the hardware watchdog caused it, a line in
+> the system log when it did; on an Intel host, the last restart's reason from the line ichwd(4)
+> prints as it attaches; where os-xgs-npu is installed, a read-only line for its setting When the fast
+> path stops. Tried before the release on the second XGS 3300 and the XGS 136
+> ([What is tested](#what-is-tested)).
 >
-> **1.0.1 (2026-10-30):** no chipset read in a virtual machine, an install that keeps the reset record, the timer armed whichever of amdsbwd and ichwd attaches, and the page's values short and in Arabic. ~~Tested in qemu on OPNsense 26.7.7 before the release; see~~ Tested in part before the
-> release, in qemu on OPNsense 26.7.7 from the branch that became it; what ran and what did not
-> is under [What is tested](#what-is-tested).
+> **1.0.3 (2026-11-07):** an update installed only as signed - see [Updates](#updates).
+>
+> **1.0.2 (2026-11-06):** the timer disarmed at shutdown after the slow stop hooks, not first, so a host
+> that stops in them is still reset.
+>
+> **1.0.1 (2026-10-30):** no chipset read in a virtual machine, an install that keeps the reset record,
+> the timer armed whichever of amdsbwd and ichwd attaches, and the page's values short and in Arabic.
+> Tested in part before the release, in qemu on OPNsense 26.7.7 from the branch that became it; what
+> ran and what did not is under [What is tested](#what-is-tested).
 >
 > **1.0.0, the first release (2026-10-25).** Installed and its page opened on an XGS 3300 (OPNsense
 > 26.7.7) before the release; updated from XGS: Updates when os-xgs-npu is installed, or by its own
@@ -56,10 +65,9 @@ Arms the hardware watchdog of the host, so a host that stops running is reset by
 
 - arms the chipset's watchdog timer with watchdogd(8) at every boot, when the setting says so, and
   disarms it at every shutdown, so turning the machine off stays off - after the slow stop hooks
-  since 1.0.2, so a host that stops in them is still reset. ~~The timer's driver is chosen
-  by the processor: `amdsbwd` (the AMD FCH's timer) on AMD, `ichwd` on Intel;~~ The timer's driver is
-  the first of `amdsbwd` (the AMD FCH's timer) and `ichwd` (Intel's ICH and PCH, and the ICH9 of
-  qemu's q35 board) that attaches - since 2026-10-29: chosen by the processor, a virtual machine on
+  since 1.0.2, so a host that stops in them is still reset. The timer's driver is the first of
+  `amdsbwd` (the AMD FCH's timer) and `ichwd` (Intel's ICH and PCH, and the ICH9 of qemu's q35 board)
+  that attaches - since 2026-10-29: chosen by the processor, a virtual machine on
   an AMD host with the q35 board would be given `amdsbwd`, find no timer, and be left unarmed;
 - on AMD processors of family 17h or later, reads at every boot why the host last reset - the
   FCH's `S5_RESET_STATUS` register, one bit for each cause - keeps it, and clears it for the next boot;
@@ -93,9 +101,8 @@ Arms the hardware watchdog of the host, so a host that stops running is reset by
   as "maybe an earlier watchdog reset", and ichwd attached without a timeout as "no watchdog timeout
   seen" - firmware may clear that status, so it is not proof of another cause.
 
-~~a page in the XGS section of OPNsense's menu~~ - it is under **System**, beside Fan Control (under
-**XGS** when os-xgs-npu is installed): the subject is the machine itself, and the plugin is not for
-XGS appliances only.
+The page is under **System**, beside Fan Control (under **XGS** when os-xgs-npu is installed): the
+subject is the machine itself, and the plugin is not for XGS appliances only.
 
 ## Beside os-xgs-npu
 
@@ -106,9 +113,9 @@ aside while they are installed:
 
 - **the timer** - one watchdogd at a time. While os-xgs-npu's script is installed, this plugin does
   not start its own; the page shows os-xgs-npu's watchdogd and says that its own settings take over
-  ~~once os-xgs-npu no longer arms it~~ once that script is removed - not when os-xgs-npu's own switch
-  in XGS: Settings is off, which leaves the timer unarmed, as the page then says (2026-10-29). A
-  watchdogd started by anything else is left alone the same way;
+  once that script is removed - not when os-xgs-npu's own switch in XGS: Settings is off, which
+  leaves the timer unarmed, as the page then says (2026-10-29). A watchdogd started by anything else
+  is left alone the same way;
 - **the reset record** - the first read of a boot clears it, so there is one reader a boot.
   os-xgs-npu's hook runs first (start/06); this plugin's (start/07) takes os-xgs-npu's record of
   the boot instead of reading the register.
@@ -162,7 +169,7 @@ a q35 machine whose ICH9 TCO timer resets the machine when it fires, on an Intel
 The ICH9 timer here is qemu's, not an Intel board's; the driver and the plugin's handling of it are
 the same.
 
-On the old XGS 3300, 2026-10-29: OPNsense 26.7.7 with os-xgs-npu installed. os-xgs-npu holds the
+On the first XGS 3300, 2026-10-29: OPNsense 26.7.7 with os-xgs-npu installed. os-xgs-npu holds the
 AMD FCH timer there and reads the reset record itself, so this plugin stands aside. For the test,
 os-xgs-npu's watchdog was stopped and its two scripts moved aside, as on a machine without it - its
 hooks look for them first - and put back after.
@@ -178,13 +185,6 @@ hooks look for them first - and put back after.
   hardware watchdog expired`, kept as read by os-watchdog. The page showed the last restart as "the
   hardware watchdog". The plugin armed the timer again at that boot.
 - **Put back.** With its scripts back, os-xgs-npu armed the timer again, and this plugin stood aside.
-
-Not tested: ~~installing it, the page in a browser~~ (both on 2026-10-25, above), ~~arming and
-disarming by this plugin (it stands aside on every appliance that has os-xgs-npu), `ichwd`, the
-package (built by `tools/make-package.sh`, added with pkg), and an install on a plain OPNsense,
-without os-xgs-npu~~ (all on 2026-10-29 in qemu, above). ~~Still not: `amdsbwd` armed by this plugin,
-which needs an AMD machine without os-xgs-npu, and the reset reason read by this plugin itself on
-such a machine.~~ Both on the old XGS 3300, with os-xgs-npu's scripts set aside (2026-10-29, above).
 
 1.0.1's branch, run on 2026-10-29 in qemu on OPNsense 26.7.7, before its release commit: in a
 virtual machine nothing is read from the chipset - `a virtual machine (kvm), with no chipset behind
@@ -230,6 +230,13 @@ against kernel messages as OPNsense 26.7 printed them in qemu on 2026-10-29 - ic
 the message buffer keeps. Not run yet on an Intel machine; in qemu nothing is read, as in any virtual
 machine.
 
+1.0.4, before its release, on the second XGS 3300 (vendor version 22) and the XGS 136 (vendor version
+21), OPNsense 26.7.9 with os-xgs-npu installed, the branch's files installed: the record kept for an
+ordinary reboot with `"watchdog": false` on each; the status armed, held by os-xgs-npu at 128 s; each
+box rebooted with the new start hooks and its links back. Not tried on an Intel host - none in the lab;
+`tools/test-watchdog.py` holds that path, 128 checks then
+([1.0.4's notes](https://github.com/AbdelmonemAwad/os-watchdog/releases/tag/v1.0.4)).
+
 ## Installation
 
 It is not in the OPNsense plugin repository, so there is no `pkg install os-watchdog`.
@@ -247,8 +254,8 @@ commit for the self-update. Safe to run again: the settings in config.xml are ke
 config.xml.
 
 **From a release's package.** A release carries `os-watchdog-<version>.pkg` and `SHA256SUMS`, built
-by `tools/make-package.sh` in the release workflow; ~~installing it has not been tested yet~~ it was
-installed with `pkg add` on a plain OPNsense 26.7 on 2026-10-29 - see [What is tested](#what-is-tested).
+by `tools/make-package.sh` in the release workflow; it was installed with `pkg add` on a plain
+OPNsense 26.7 on 2026-10-29 - see [What is tested](#what-is-tested).
 Check it and read it before adding it, as root:
 
 ```sh
