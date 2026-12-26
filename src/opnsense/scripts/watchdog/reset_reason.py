@@ -13,9 +13,13 @@
 """
 Why the host last reset, as its own chipset recorded it.
 
-    reset_reason.py boot     at boot: read the record, log it, keep it, and clear it for the next boot;
-                             on an Intel host only mark that this boot reached the start hook 07
+    reset_reason.py boot     at boot: mark that this boot reached the start hook 07; then read the record,
+                             log it, keep it, and clear it for the next boot - on an Intel host the mark
+                             alone, and on an AMD processor before family 17h a record that says the
+                             cause is not readable on this CPU
     reset_reason.py ichwd    once the timer's driver is loaded: on an Intel host, what ichwd said of it
+    reset_reason.py mark     the mark of `boot` alone, for the installers: nothing is read
+    reset_reason.py shutdown from the stop hook 24-watchdog: the line that this boot ended in order
     reset_reason.py show     what was kept at this boot, as JSON
 
 WHY. A host that resets without a shutdown leaves no dump and no log line that says why. The XGS 3300
@@ -54,6 +58,24 @@ whatever the hypervisor answers, and writing it back writes to an address nobody
 - what a read returns where nothing answers, never 32 causes at once - is taken as no record, and
 nothing is written back. Never fails the caller.
 
+AN AMD PROCESSOR BEFORE FAMILY 17H: CAUSE NOT READABLE ON THIS CPU (os-xgs-npu #454). The
+XGS 116 has one - its RX-421ND is family 15h, models 60h-6Fh - and until now `boot` kept nothing
+there, so the page said only "not available" and a reset there was never told. Its FCH has a record
+in the same place: AMD's own AGESA header for that processor (CPUID 00660F01, published in coreboot as
+src/vendorcode/amd/pi/00660F01/Proc/Fch/Fch.h) names FCH_PMIOxC0_S5ResetStatus at 0xFED803C0, with the
+reset's source in bits 16-29 and only bits 0 and 1 named; family 16h's BKDG names bit 25
+WatchdogIssueReset there, and coreboot reads it so on family 15h models 70h-7Fh. Nothing published
+that could be read here gives the bits' meaning on models 60h-6Fh, and on these chipsets the firmware
+can stop the record or clear it before the system starts: family 16h's open AGESA writes to it and
+sets bit 2 of PMxC4 during POST, the bit FreeBSD's amdsbwd clears on the older southbridges
+(AMDSB8_RST_STS_DIS) before it reads the record there. amdsbwd does not read it at all on Carrizo's
+FCH (SMBus 0x790b1022 from revision 0x49), which this processor's is taken to be - not seen on one.
+Read with the bits of family 17h it could name a wrong cause: bits 23 and 29 mean other things on
+family 15h models 70h-7Fh. So nothing is read there, and the record kept says so: "readable" false,
+no value, "watchdog" null, and a note that begins "cause not readable on this CPU". Not shown: what
+such a host's register holds after a known reset; one read there by hand would tell whether a reader
+can follow.
+
 A RESET THE WATCHDOG CAUSED, IN ONE FIELD. Every record kept carries "watchdog": true when bit 25 -
 the hardware watchdog expired - is set in the value and was not set before this boot, false when the
 register was read and the bit is not set, and null when that cannot be told: nothing was read (os-xgs-
@@ -85,14 +107,52 @@ record - and otherwise the bit may have waited through boots that had no ichwd.
 THE BOOT BEFORE'S RECORD, KNOWN BY A MARK. The record kept is the last one kept, not always the boot
 before's: a boot that stopped before the start hook 10, in a hang or a panic, kept none, and the
 record is then of a boot further back, whose ichwd says nothing of the boot between. So `boot`, which
-the start hook 07 runs at every boot, leaves on Intel a mark of its own beside the record
+the start hook 07 runs at every boot, leaves a mark of its own beside the record
 (/var/db/os-watchdog/boots.json; the record stays one a boot): this boot and the boot before it that
-reached the hook, by kern.boottime. `ichwd` takes the record as the boot before's only where its boot
-is the one this boot's mark names, within five seconds; otherwise it can tell nothing from it - null.
-A boot that stopped before the start hook 07 left no mark, and cannot be seen: where its messages are
-gone too, the boot before it is taken for the boot before this one. Where the board clears its memory
-as it starts, the messages of the boot before are gone after every reset, and the mark is what tells
-(2026-11-17).
+reached the hook. `ichwd` takes the record as the boot before's only where its boot is the one this
+boot's mark names; otherwise it can tell nothing from it - null. A boot that stopped before the start
+hook 07 left no mark, and cannot be seen: where its messages are gone too, the boot before it is taken
+for the boot before this one. Where the board clears its memory as it starts, the messages of the boot
+before are gone after every reset, and the mark is what tells (2026-11-17, on Intel only; now
+on every host that keeps a record).
+
+A BOOT KNOWN BY ITS NAME, NOT BY THE CLOCK (os-xgs-npu #701). Before this a record or a
+mark was this boot's where its boot was kern.boottime within five seconds. kern.boottime moves with
+the clock, and ntpd's first step can come after the start hook 07. After one, as the code stood, a
+second `boot` in the boot took this boot's record for another's and read the register it had
+cleared, keeping "no cause" over the cause, and on Intel `ichwd` no longer found this boot's mark
+and said null (read in the code, not seen on a host). So `boot` names the boot in the kernel's
+environment (BOOT_ID, a random word): the loader gives every boot an environment of its own, so the
+name is this boot's or not there, and no step of the clock moves it. Every record and mark kept since
+carries it ("boot_id"), and one is this boot's, or the boot before's, by its name wherever both have
+one; by kern.boottime only where one has none - kept by a version before this, or where kenv kept
+nothing. The installers run `mark`, so that a boot in which the plugin was installed or updated is
+named too, and its end can be told at the next boot. A mark they find without a name is the one the
+start hook 07 of the version before left at this boot, whatever the clock did since: it is named, and
+the boot it names as the one before stays.
+
+AN ORDERLY SHUTDOWN, KNOWN BY THE BOOT IT ENDED (os-xgs-npu #701). By the code, the
+chipset's record cannot tell an orderly reboot from a panic's restart: the kernel leaves the same way
+for both (the ACPI reset register, then port 0xCF9: sys/dev/acpica/acpi.c, acpi_shutdown_final(),
+and sys/x86/x86/cpu_machdep.c, cpu_reset_real()), and an orderly reboot reads bit 19 on the XGS 3300
+and the XGS 126. os-xgs-npu's problem reporter told the shutdown by its time, and filed an XGS 126's
+orderly reboot as a reset (its report of 2026-11-14 in #701, sent at 14:00 UTC of a boot it said had
+started at 14:15, with the kernel's lines of a clean sync and reboot): the clock had gone back, and
+the shutdown fell before the boot's start. Here the stop hook 24-watchdog runs `shutdown`, which
+writes the line that this boot reached it (/var/db/os-watchdog/shutdown.json) with this boot's name,
+and nothing else of it is compared. `boot` keeps in this boot's mark, and every record of this boot
+carries, "orderly": true where that line names the boot before as this boot's mark names it, false
+where the boot before has a name and no line names it, null where that cannot be told: the boot
+before has no name (it started under a version before this, or kenv kept nothing), the line names
+none, the line could not be written - a full disk: `shutdown` then takes this boot's mark away - or
+the root file system is another than the boot before's mark names (ROOT). The last is a snapshot,
+OPNsense's or bectl's, started for the first time: it holds the mark and the line as they were when it
+was made, and those of the boot before are in the system it was left in; its mark then names the boot it
+was made in as the boot before by its time alone, which is all `ichwd` goes by there. Started again in
+the system it was left in, the boot before it is the last that ran there, and not the snapshot's. True says that the shutdown reached the stop hook 24, after the slow
+stop hooks and once the timer is disarmed, and no more: a hang after it still reads as orderly. The
+page calls a software reset "a reboot" where it
+was orderly or cannot be told, and "a restart without an orderly shutdown" where it was not.
 
 THIS BOOT'S MESSAGES ONLY, ONCE ITS DRIVER IS LOADED. The kernel keeps its message buffer through a
 reset, so dmesg(8) prints the boots before this one too, each after the boot tag the kernel prints
@@ -132,6 +192,16 @@ WATCHDOG_BIT = 25
 # the loader, and no step of the clock moves it
 KENV = os.environ.get('XGS_RESET_KENV', '/bin/kenv')
 PROJECT_MARK = 'xgs.reset_reason.read_at'
+# This boot's name in the kernel's environment, set by the first `boot` of the boot: a random word, so
+# that nothing of the clock is in it (A BOOT KNOWN BY ITS NAME)
+BOOT_ID = 'os_watchdog.boot'
+BOOT_ID_FORM = re.compile(r'[0-9a-f]{16}')
+# the root file system the loader started this boot from, in the kernel's environment
+ROOT = 'vfs.root.mountfrom'
+# The line the stop hook 24-watchdog writes: this boot reached it in an orderly shutdown, by its name
+SHUTDOWN = os.environ.get('XGS_RESET_SHUTDOWN', '/var/db/os-watchdog/shutdown.json')
+# What the record and the page say on an AMD processor before family 17h (os-xgs-npu #454)
+NOT_READABLE = 'cause not readable on this CPU'
 # On Intel: what dmesg(8) prints and kern.boot_tag, as a test gives them (a file, and the tag); read
 # from the kernel otherwise
 KMSG = os.environ.get('XGS_RESET_KMSG')
@@ -258,6 +328,29 @@ def no_register():
     return 'no AMD family 17h or later processor here'
 
 
+def older_amd():
+    """The family of an AMD processor before family 17h, not in a virtual machine (dmesg.boot's Origin=
+    and Family= lines), as a number; None anywhere else. Its chipset's record is not read (AN AMD
+    PROCESSOR BEFORE FAMILY 17H); the page asks the same question through status.py."""
+    if vm_guest() != 'none':
+        return None
+    try:
+        with open(DMESG, 'r', encoding='utf-8', errors='replace') as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    match = re.search(r'Family=0x([0-9a-fA-F]+)', text)
+    if 'AuthenticAMD' in text and match and int(match.group(1), 16) < 0x17:
+        return int(match.group(1), 16)
+    return None
+
+
+def not_readable_note(family):
+    """The record's note on an AMD processor before family 17h: NOT_READABLE first, as the page says it."""
+    return "%s: an AMD processor of family %xh, before 17h - its chipset's reset record is not read here" % (
+        NOT_READABLE, family)
+
+
 def no_ichwd():
     """Why ichwd cannot say here whether the hardware watchdog reset the host, or None where it may: an
     Intel processor (dmesg.boot's Origin= line), not in a virtual machine - where nothing is read, as
@@ -293,7 +386,7 @@ def log(message):
 
 
 def keep(record, path=None):
-    """The record, or on Intel the mark of this boot (path BOOTS), on disk whole or not at all."""
+    """The record, or on Intel the mark of this boot (path BOOTS), on disk whole or not at all: whether it is."""
     path = KEPT if path is None else path
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -304,6 +397,15 @@ def keep(record, path=None):
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(path + '.new', path)
+        return True
+    except OSError:
+        gone(path + '.new')
+        return False
+
+
+def gone(path):
+    try:
+        os.unlink(path)
     except OSError:
         pass
 
@@ -329,56 +431,161 @@ def number(value):
         return 0
 
 
-def of_boot(record, boot):
-    """this_boot() for what a file may hold, on Intel: never true for a boot of 0, nor raises."""
-    return bool(boot) and abs(number(record.get('boot')) - number(boot)) <= 5
+def of_boot(record, boot, name=None):
+    """Whether a record or a mark is of the boot given: by its name in the kernel's environment - name,
+    and the record's "boot_id" - where both have one, whatever the clock did; by kern.boottime within
+    five seconds only where one has none (A BOOT KNOWN BY ITS NAME). Never true for a boot of 0 with no
+    name, nor raises."""
+    theirs = record.get('boot_id') if isinstance(record, dict) else None
+    if name and theirs:
+        return theirs == name
+    return bool(isinstance(record, dict) and boot) and abs(number(record.get('boot')) - number(boot)) <= 5
 
 
-def mark_boot(boot):
-    """On Intel, from the start hook 07 at every boot: the mark that this boot reached it, with the boot
-    before it that did - the mark's own boot until now - kept apart from the record. Once a boot: a
-    second run in it (an installer's, after the hook) leaves the mark as it is."""
-    if not boot:
-        return
-    mark = kept_now(BOOTS)
-    if of_boot(mark, boot):
-        return
-    keep({'boot': boot, 'before': number(mark.get('boot')) or None}, BOOTS)
-
-
-def boot_before(boot):
-    """The boot before this one that reached the start hook 07, by its kern.boottime, as this boot's mark
-    names it; 0 where this boot left no mark (another's is not this boot's), or its mark names none."""
-    mark = kept_now(BOOTS)
-    return number(mark.get('before')) if of_boot(mark, boot) else 0
-
-
-def project_mark():
-    """os-xgs-npu's mark of its read at this boot (its record's read_at), or None."""
+def kenv_get(name):
+    """A variable of the kernel's environment, or None where it is not set or kenv cannot be run."""
     try:
-        out = subprocess.run([KENV, '-q', PROJECT_MARK], capture_output=True, text=True, timeout=10).stdout.strip()
+        out = subprocess.run([KENV, '-q', name], capture_output=True, text=True, errors='replace',
+                             timeout=10).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
     return out or None
 
 
-def from_project(boot):
+def kenv_set(name, value):
+    try:
+        subprocess.run([KENV, '%s=%s' % (name, value)], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def boot_id(create=False):
+    """This boot's name in the kernel's environment (BOOT_ID), or None where it has none; set first where
+    create is asked - by `boot` and `mark` - as a random word, and read back, so that None is also what a
+    kenv that refused it gives."""
+    name = kenv_get(BOOT_ID)
+    if name is None and create:
+        kenv_set(BOOT_ID, os.urandom(8).hex())
+        name = kenv_get(BOOT_ID)
+    return name if name and BOOT_ID_FORM.fullmatch(name) else None
+
+
+def orderly_before(before_id):
+    """Whether the boot before this one - before_id, its name as this boot's mark names it - ended in an
+    orderly shutdown, by the line the stop hook 24-watchdog wrote (`shutdown`): True where the line names
+    it, False where it names another boot or there is none, None where the boot before has no name or the
+    line names none. Only the names are compared, never the line's time (AN ORDERLY SHUTDOWN)."""
+    if not before_id:
+        return None
+    line = kept_now(SHUTDOWN)
+    if not line:
+        return False
+    said = line.get('boot_id')
+    if not said:
+        return None
+    return said == before_id
+
+
+def mark_boot(boot, name):
+    """From the start hook 07 at every boot, and from the installers: the mark that this boot reached it -
+    kern.boottime and its name - with the boot before it that did, as the mark named it until now, and
+    whether that boot ended in order (orderly_before()), kept apart from the record. Its name and that are
+    null where the mark names another root file system (ROOT): it is of the boot this one's snapshot was
+    made in, the last known here. Once a boot: a
+    second run in it (an installer's, after the hook) leaves the mark as it is, but names it where a
+    version before this left it without a name. The mark of this boot is returned; {} where there is none."""
+    if not boot and not name:
+        return {}
+    mark = kept_now(BOOTS)
+    if of_boot(mark, boot, name):
+        if name and not mark.get('boot_id'):
+            mark = dict(mark, boot_id=name, root=kenv_get(ROOT))
+            keep(mark, BOOTS)
+        return mark
+    root = kenv_get(ROOT)
+    # another root file system: the boot before ran in the system this one was started from, and its mark is there
+    moved = bool(root and mark.get('root') and mark['root'] != root)
+    before_id = mark.get('boot_id') if isinstance(mark.get('boot_id'), str) and not moved else None
+    mark = {'boot': boot or None, 'boot_id': name, 'root': root, 'before': number(mark.get('boot')) or None,
+            'before_id': before_id, 'orderly': orderly_before(before_id)}
+    keep(mark, BOOTS)
+    return mark
+
+
+def this_mark(boot, name):
+    """The mark of this boot, as `boot` or `mark` left it in this boot; {} where the mark kept is
+    another boot's or there is none."""
+    mark = kept_now(BOOTS)
+    return mark if mark and of_boot(mark, boot, name) else {}
+
+
+def project_mark():
+    """os-xgs-npu's mark of its read at this boot (its record's read_at), or None."""
+    return kenv_get(PROJECT_MARK)
+
+
+def from_project(boot, name, mark):
     """os-xgs-npu read the register at this boot (or will have, by its own hook): keep its record,
     and leave the register alone. Its record is this boot's where its mark in the kernel's environment
     names its read_at, or, without a mark, where its boot is kern.boottime within five seconds (a step
-    of the clock between the two boot hooks moves kern.boottime, never the mark)."""
+    of the clock between the two boot hooks moves kern.boottime, never the mark). This boot's name and
+    whether the boot before ended in order are this plugin's own (mark), kept with it."""
     earlier = kept_now()
     record = kept_now(PROJECT_KEPT)
-    mark = project_mark()
-    if not (mark == str(record.get('read_at')) if mark is not None else this_boot(record, boot)):
-        keep({'boot': boot, 'read_at': int(time.time()), 'value': None, 'bits': [], 'watchdog': None,
-              'read_by': 'os-xgs-npu', 'note': 'os-xgs-npu reads the record on this host and kept none for this boot'})
+    marked = project_mark()
+    ours = {'boot_id': name, 'orderly': mark.get('orderly')}
+    if not (marked == str(record.get('read_at')) if marked is not None else this_boot(record, boot)):
+        keep(dict({'boot': boot, 'read_at': int(time.time()), 'value': None, 'bits': [], 'watchdog': None,
+                   'read_by': 'os-xgs-npu',
+                   'note': 'os-xgs-npu reads the record on this host and kept none for this boot'}, **ours))
         print('os-xgs-npu reads the record on this host and kept none for this boot')
         return 0
-    record = dict(record, read_by='os-xgs-npu', watchdog=watchdog_field(record.get('value'), earlier))
+    record = dict(record, read_by='os-xgs-npu', watchdog=watchdog_field(record.get('value'), earlier), **ours)
     keep(record)
     said_by_watchdog(record)
     print('last reset, as os-xgs-npu read it: ' + describe(int(record.get('value') or '0', 16)))
+    return 0
+
+
+def unreadable(boot, name, mark, family):
+    """On an AMD processor before family 17h: the record that the cause is not readable on this CPU, once
+    a boot, and nothing read from the chipset (AN AMD PROCESSOR BEFORE FAMILY 17H)."""
+    note = not_readable_note(family)
+    earlier = kept_now()
+    if not (of_boot(earlier, boot, name) and earlier.get('readable') is False):
+        keep({'boot': boot, 'boot_id': name, 'read_at': int(time.time()), 'value': None, 'bits': [],
+              'watchdog': None, 'readable': False, 'read_by': 'os-watchdog', 'orderly': mark.get('orderly'),
+              'note': note})
+    print(note)
+    return 0
+
+
+def at_shutdown():
+    """`shutdown`, from the stop hook 24-watchdog, after the timer is disarmed: the line that this boot
+    reached it in an orderly shutdown, with this boot's name - none where the kernel's environment has
+    none, and the next boot then cannot tell (orderly_before()). Where the line cannot be written, as on a
+    full disk, this boot's mark is taken away: the next boot then knows of no boot before it, and calls
+    none one without an orderly shutdown. Not in a virtual machine, where nothing is kept."""
+    if vm_guest() != 'none':
+        return 0
+    if not keep({'boot_id': boot_id(), 'boot': boot_time() or None, 'at': int(time.time())}, SHUTDOWN):
+        gone(BOOTS)
+    return 0
+
+
+def at_install():
+    """`mark`, from the installers: the mark of `boot` alone, so that a boot in which the plugin was
+    installed or updated has a name, and the next boot can tell how it ended. A mark with no name is the one
+    the version before this left at this boot's start: named, and nothing else of it changed, though
+    kern.boottime has moved since. Nothing is read, and not in a virtual machine."""
+    if vm_guest() != 'none':
+        return 0
+    name, mark = boot_id(create=True), kept_now(BOOTS)
+    if mark and not mark.get('boot_id'):
+        if name:
+            keep(dict(mark, boot_id=name, root=kenv_get(ROOT)), BOOTS)
+        return 0
+    mark_boot(boot_time(), name)
     return 0
 
 
@@ -435,15 +642,22 @@ def ichwd_said(text):
     return None, None
 
 
-def cleared_before(before, whole, earlier, before_boot):
+def of_boot_before(record, mark):
+    """Whether a record is of the boot before this one, as this boot's mark names it - by its name where
+    both have one, by its kern.boottime otherwise; never where this boot left no mark ({}), or its mark
+    names none."""
+    return of_boot(record, number(mark.get('before')), mark.get('before_id') or None)
+
+
+def cleared_before(before, whole, earlier, mark):
     """Whether ichwd attached in the boot before this one, and so cleared the TCO timer's record then:
     from that boot's messages where they are here - an attach in them, or none in them whole - and
-    where they are not, from the record kept (earlier), but only where it is that boot's: its boot is
-    the one this boot's mark names as the boot before (before_boot, 0 for none). The last record kept
-    may be of a boot further back, with a boot between that kept none: false then, so null."""
+    where they are not, from the record kept (earlier), but only where it is that boot's: the boot this
+    boot's mark names as the boot before (of_boot_before()). The last record kept may be of a boot
+    further back, with a boot between that kept none: false then, so null."""
     if ichwd_said(before)[0] is not None:
         return True
-    if whole or not of_boot(earlier, before_boot):
+    if whole or not of_boot_before(earlier, mark):
         return False
     return earlier.get('read_by') == 'ichwd' and earlier.get('said') is not None
 
@@ -456,11 +670,12 @@ def dmesg_boot():
         return ''
 
 
-def from_ichwd(boot):
+def from_ichwd(boot, name):
     """On an Intel host: what ichwd said of the last reset in this boot's messages, kept once a boot -
-    true, false or null, so that every boot has one record."""
+    true, false or null, so that every boot has one record. This boot is known by its name (name) where
+    it has one, by kern.boottime (boot) otherwise."""
     earlier = kept_now()
-    if this_boot(earlier, boot):
+    if of_boot(earlier, boot, name):
         print('read already at this boot: %s' % (earlier.get('line') or earlier.get('note') or
                                                   earlier.get('value') or 'nothing'))
         return 0
@@ -473,17 +688,17 @@ def from_ichwd(boot):
         if ichwd_said(this)[0] is None:
             this = None
     said, line = ichwd_said(this)
-    record = {'boot': boot, 'read_at': int(time.time()), 'value': None, 'bits': [], 'read_by': 'ichwd',
-              'said': said, 'line': line}
-    before_boot = boot_before(boot)
-    if said == 'timeout' and cleared_before(before, whole, earlier, before_boot):
+    mark = this_mark(boot, name)
+    record = {'boot': boot, 'boot_id': name, 'read_at': int(time.time()), 'value': None, 'bits': [],
+              'read_by': 'ichwd', 'said': said, 'line': line, 'orderly': mark.get('orderly')}
+    if said == 'timeout' and cleared_before(before, whole, earlier, mark):
         record['watchdog'] = True
         message = 'last reset: the hardware watchdog, as ichwd said at this boot - ' + line
     elif said == 'timeout':
         record['watchdog'] = None
         if whole:
             why = 'ichwd did not attach in the boot before'
-        elif of_boot(earlier, before_boot):
+        elif of_boot_before(earlier, mark):
             why = "the boot before's record does not say that ichwd attached"
         else:
             why = 'nothing kept tells whether ichwd attached in the boot before'
@@ -512,7 +727,7 @@ def after_driver():
     if why:
         print(why + '; nothing for ichwd to say')
         return 0
-    return from_ichwd(boot_time())
+    return from_ichwd(boot_time(), boot_id())
 
 
 def at_boot():
@@ -522,19 +737,25 @@ def at_boot():
             # an Intel host: what ichwd says as it attaches, which is later in the boot (2026-11-17);
             # here only the mark that this boot reached this hook, by which `ichwd` knows the boot
             # before's record
-            mark_boot(boot_time())
+            mark_boot(boot_time(), boot_id(create=True))
             print("an Intel processor: the cause is what ichwd says as it attaches, kept by "
                   "reset_reason.py ichwd once the timer's driver is loaded")
             return 0
+        family = older_amd()
+        if family is not None:
+            boot, name = boot_time(), boot_id(create=True)
+            return unreadable(boot, name, mark_boot(boot, name), family)
         print(why + '; nothing to read')
         return 0
-    boot = boot_time()
+    boot, name = boot_time(), boot_id(create=True)
+    mark = mark_boot(boot, name)
     if os.path.exists(PROJECT):
-        return from_project(boot)
+        return from_project(boot, name, mark)
     # Once a boot: a second read finds the record already cleared, and would keep "nothing" over
-    # the cause this boot started with.
+    # the cause this boot started with. This boot's record by its name, whatever the clock did since
+    # (A BOOT KNOWN BY ITS NAME).
     earlier = kept_now()
-    if this_boot(earlier, boot) and earlier.get('value'):
+    if of_boot(earlier, boot, name) and earlier.get('value'):
         print('read already at this boot: ' + describe(int(earlier.get('value', '0'), 16)))
         return 0
     try:
@@ -568,10 +789,11 @@ def at_boot():
         except OSError:
             pass
     record = {
-        'boot': boot, 'read_at': int(time.time()), 'value': '0x%08x' % value,
+        'boot': boot, 'boot_id': name, 'read_at': int(time.time()), 'value': '0x%08x' % value,
         'bits': decode(value), 'cleared': cleared,
         'after': None if after is None else '0x%08x' % after, 'read_by': 'os-watchdog',
-        'watchdog': watchdog_field(value, earlier if not this_boot(earlier, boot) else {}),
+        'watchdog': watchdog_field(value, earlier if not of_boot(earlier, boot, name) else {}),
+        'orderly': mark.get('orderly'),
     }
     keep(record)
     said_by_watchdog(record)
@@ -600,9 +822,13 @@ def main(argv):
         return at_boot()
     if command == 'ichwd':
         return after_driver()
+    if command == 'mark':
+        return at_install()
+    if command == 'shutdown':
+        return at_shutdown()
     if command == 'show':
         return show()
-    print('usage: reset_reason.py boot|ichwd|show', file=sys.stderr)
+    print('usage: reset_reason.py boot|ichwd|mark|shutdown|show', file=sys.stderr)
     print('reset_reason.py, from os-watchdog (https://github.com/AbdelmonemAwad/os-watchdog)', file=sys.stderr)
     return 0
 

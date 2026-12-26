@@ -78,6 +78,35 @@ Arms the hardware watchdog of the host, so a host that stops running is reset by
   with bit 25, false with a value read without it, null when nothing was read - and a reset it
   caused is written in the system log as such (since 2026-11-17; os-netreport's alert reads the
   field);
+- on AMD processors before family 17h - the XGS 116's RX-421ND is family 15h - keeps at every boot a
+  record that the cause is **not readable on this CPU**, and reads nothing from the chipset
+  (os-xgs-npu #454; before it nothing was kept there, and the page said only "not available"). Their
+  FCH has a reset record at the same address: AMD's AGESA header for that processor, published in
+  coreboot (`src/vendorcode/amd/pi/00660F01/Proc/Fch/Fch.h`), names `FCH_PMIOxC0_S5ResetStatus` with
+  the reset's source in bits 16-29, but names only bits 0 and 1; no public document found gives the
+  other bits' meaning on those models, and on family 15h models 70h-7Fh (coreboot's stoneyridge)
+  bits 23 and 29 mean other things than on family 17h, so a read decoded with family 17h's bits
+  could name a wrong cause. The firmware may also stop or clear the record before the system
+  starts - family 16h's open AGESA writes to it during POST - and FreeBSD's `amdsbwd` reads it only
+  on older southbridges, not on Carrizo's FCH. Not shown: what such a host's register holds after a
+  known reset; one read there by hand would tell whether a reader can follow;
+- every boot is named (os-xgs-npu #701): the start hook 07 puts a random word in the kernel's
+  environment (`os_watchdog.boot`), which the loader gives every boot anew and no step of the clock
+  moves, and every record and mark carries it as `"boot_id"`. A record or mark is this boot's, or
+  the boot before's, by that name; by `kern.boottime` within five seconds only where one has none
+  (kept by an older version). In an older version it is `kern.boottime` alone, which moves when ntpd
+  steps the clock after the hook: by the code, a second read in the boot then took the boot's record
+  for another's and kept the cleared register over the cause, and on Intel the boot before's record
+  was not found. The installers name the boot they run in (`reset_reason.py mark`);
+- an orderly shutdown is known by the boot it ended (os-xgs-npu #701): the stop hook 24 writes
+  `/var/db/os-watchdog/shutdown.json` with the boot's name once the timer is disarmed, and the next
+  boot's mark and record say `"orderly"`: true where that line names the boot before, false where
+  the boot before has a name and no line names it, null where it cannot be told (the boot before had
+  no name, or the line none; the line could not be written, as on a full disk; or this is the first
+  start of a snapshot, which holds both as they were when it was made - back in the system it was
+  left in, the boot before is the last that ran there). Nothing of the line's time is compared: an orderly reboot after the
+  clock went back within its boot is still orderly. True says only that the shutdown reached the
+  stop hook 24; a boot that stopped before the start hook 07 leaves no mark and is not seen;
 - on Intel processors, keeps at every boot whether the hardware watchdog caused the last reset, as
   FreeBSD's `ichwd` says when it attaches - `resuming after hardware watchdog timeout`, where the TCO
   timer's record of it is set - read from this boot's kernel messages only, after the boot tag, as the
@@ -99,7 +128,11 @@ Arms the hardware watchdog of the host, so a host that stops running is reset by
   seconds). The last restart is called the hardware watchdog only where the record's `watchdog` field
   is true; a watchdog bit or timeout the record cannot tie to this restart (the field null) is shown
   as "maybe an earlier watchdog reset", and ichwd attached without a timeout as "no watchdog timeout
-  seen" - firmware may clear that status, so it is not proof of another cause.
+  seen" - firmware may clear that status, so it is not proof of another cause. A software reset (bits
+  17-20) is "a reboot" where the boot before ended in order or that cannot be told, and "a restart
+  without an orderly shutdown", a warning, where it did not - by the code, a panic's restart leaves
+  the kernel the same way as a reboot. On an AMD processor before family 17h the last restart is
+  "cause not readable on this CPU".
 
 The page is under **System**, beside Fan Control (under **XGS** when os-xgs-npu is installed): the
 subject is the machine itself, and the plugin is not for XGS appliances only.
@@ -236,6 +269,20 @@ ordinary reboot with `"watchdog": false` on each; the status armed, held by os-x
 box rebooted with the new start hooks and its links back. Not tried on an Intel host - none in the lab;
 `tools/test-watchdog.py` holds that path, 128 checks then
 ([1.0.4's notes](https://github.com/AbdelmonemAwad/os-watchdog/releases/tag/v1.0.4)).
+
+The boot's name, the orderly shutdown and the processors before family 17h are held by
+`tools/test-watchdog.py`: a second read in one boot after the clock is stepped an hour back or on
+keeps the first record; a new boot whose `kern.boottime` falls within five seconds of the boot
+before's is read as a new boot; the next boot says orderly true after `shutdown`, false without it,
+true after the clock went back an hour within the ending boot, and null where a name is missing, the
+line could not be written, or a snapshot is started for the first time; on
+Intel, with the clock stepped back between the start hooks 07 and 10, the boot before's record is
+found by its name; on family 15h and 16h the record says the cause is not readable on this CPU, the
+register is left alone, and nothing is logged. On the second XGS 3300 on 2026-12-20, with os-xgs-npu
+holding the timer: installed by `install/install.sh`, restarted with `shutdown -r now` at 13:57 UTC,
+the stop hook 24 wrote the boot's name in `shutdown.json`, and the next boot's mark named that boot
+as the one before with `"orderly": true`. Not run on an appliance: a restart without an orderly
+shutdown (orderly false), ntpd's step on a running boot, and the record on the XGS 116.
 
 ## Installation
 

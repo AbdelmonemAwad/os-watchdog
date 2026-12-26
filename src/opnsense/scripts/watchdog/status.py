@@ -14,7 +14,8 @@
 What the page shows, as one JSON object: whether the timer is armed and by whom, the timer itself,
 the timeout the running watchdogd asked for, the setting, and the last reset as reset_reason.py kept
 it at this boot - or that this host has no reset record at all, as reset_reason.py judges it, and on
-Intel where ichwd does not speak (reset_supported()).
+Intel where ichwd does not speak (reset_supported()); and on an AMD processor before family 17h, that
+the cause is not readable on this CPU (reset_not_readable, reset_reason.py's note).
 
     status.py
 
@@ -173,6 +174,14 @@ def reset_supported(driver, record):
                                  record.get('said') is not None)
 
 
+def reset_not_readable():
+    """On an AMD processor before family 17h, not in a virtual machine: reset_reason.py's note that the
+    cause is not readable on this CPU, whether or not a record says it yet - the page says so in place of
+    "not available" (os-xgs-npu #454). None anywhere else."""
+    family = reset_reason.older_amd()
+    return None if family is None else reset_reason.not_readable_note(family)
+
+
 def main():
     restart, heartbeat = fastpath()
     found, record = timer(), reset()
@@ -206,6 +215,9 @@ def main():
         # not attached and the record kept says nothing it said: the page says "not available" then,
         # rather than "not recorded" and whatever an older record kept
         'reset_supported': reset_supported(found['driver'], record),
+        # where reset_supported is false because the processor is an AMD one before family 17h: the
+        # page says "cause not readable on this CPU" rather than "not available"
+        'reset_not_readable': reset_not_readable(),
     }))
 
 
