@@ -12,10 +12,23 @@ Plugin Changelog
 
 1.0.6
 
-* Self-check at boot and after updates, and a safe mode for the arming of
-  the watchdog
-* Reset reason: each boot by its name, a restart without an orderly
-  shutdown said, older AMD said so
+* A self-check at boot, after every update of OPNsense or of the plugin,
+  and every hour while something is off. Where OPNsense's halt scripts
+  no longer run the stop hooks, or watchdogd is missing, the arming of
+  the timer alone is switched off, the log and OPNsense's status say
+  why, and the first look that passes switches it on again. A host asked
+  to power off could otherwise be reset by its own timer
+* Reset reason: a restart without an orderly shutdown, as after a hang
+  or a cut of power, is shown as one, a warning. It was shown as a
+  reboot
+* Reset reason: each record names the boot it belongs to, so a clock set
+  later no longer changes which boot it is read for
+* On an AMD processor before family 17h the page says that the cause
+  cannot be read there
+* What the self-check cannot look at for a while, as in the middle of an
+  update, switches nothing off; after three hours of that it has failed
+* Comments only: how a release is signed, said in the code's own terms
+  in self-update.py
 
 1.0.5
 
