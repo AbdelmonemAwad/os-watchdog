@@ -10,6 +10,26 @@ only shows it.
 Plugin Changelog
 ================
 
+1.0.6
+
+* A self-check at boot, after every update of OPNsense or of the plugin,
+  and every hour while something is off. Where OPNsense's halt scripts
+  no longer run the stop hooks, or watchdogd is missing, the arming of
+  the timer alone is switched off, the log and OPNsense's status say
+  why, and the first look that passes switches it on again. A host asked
+  to power off could otherwise be reset by its own timer
+* Reset reason: a restart without an orderly shutdown, as after a hang
+  or a cut of power, is shown as one, a warning. It was shown as a
+  reboot
+* Reset reason: each record names the boot it belongs to, so a clock set
+  later no longer changes which boot it is read for
+* On an AMD processor before family 17h the page says that the cause
+  cannot be read there
+* What the self-check cannot look at for a while, as in the middle of an
+  update, switches nothing off; after three hours of that it has failed
+* Comments only: how a release is signed, said in the code's own terms
+  in self-update.py
+
 1.0.5
 
 * Every source file names where it comes from and carries the project's
@@ -31,7 +51,7 @@ Plugin Changelog
 
 1.0.3
 
-* an update installed only as its owner signed it: the release's
+* an update installed only as signed: the release's
   manifest checked with the release key this plugin carries, and the
   archive's SHA-256 and size the signed ones
 * the latest release's signature read by the tag its manifest names,
