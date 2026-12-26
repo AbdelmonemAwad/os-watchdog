@@ -13,6 +13,10 @@
 # was disarmed by pre-deinstall. What is left is what pkg cannot know about: the entry this plugin
 # made in config.xml, and the GUI's caches.
 
+# A self-check still waiting for pkg to end is stopped first: it would find its own files gone, and leave a
+# record that says so. The bracket keeps the pattern from matching a shell that carries this text.
+/bin/pkill -f '/usr/local/opnsense/scripts/[w]atchdog/selfcheck' 2> /dev/null || true
+
 if [ -x /usr/local/opnsense/scripts/firmware/register.php ]; then
 	/usr/local/opnsense/scripts/firmware/register.php remove os-watchdog > /dev/null 2>&1 || true
 fi
@@ -41,6 +45,9 @@ rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /tmp/opnsense_menu_cache.xml
 rm -rf /usr/local/share/os-watchdog /usr/local/opnsense/scripts/watchdog/__pycache__
 rmdir /usr/local/opnsense/scripts/watchdog/i18n/ui /usr/local/opnsense/scripts/watchdog/i18n \
     /usr/local/opnsense/scripts/watchdog/menu /usr/local/opnsense/scripts/watchdog 2>/dev/null || true
+
+# The self-check's record, so that a later install looks for itself and holds nothing off from before.
+rm -f /var/db/os-watchdog/selfcheck.json /var/db/os-watchdog/selfcheck.lock
 
 # Kept on purpose: the settings in config.xml, and /var/db/os-watchdog with the last reset record.
 # Remove the record with:  rm -rf /var/db/os-watchdog

@@ -1,0 +1,111 @@
+{
+ "kit": 1,
+ "opnsense": [
+  {
+   "entry": "/usr/local/etc/rc.configure_plugins",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.d/configd",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.syshook",
+   "part": "arm",
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.syshook.d/start",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.syshook.d/stop",
+   "part": "arm",
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/mvc/script/run_migrations.php",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/firmware/register.php",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiControllerBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\BaseModel",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\BooleanField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\OptionField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController::getForm",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController::indexAction",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Backend",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Backend::configdRun",
+   "part": null,
+   "section": "classes"
+  }
+ ],
+ "own": [
+  "/usr/local/etc/cron.d/watchdog-selfcheck",
+  "/usr/local/etc/rc.syshook.d/start/50-watchdog-selfcheck",
+  "/usr/local/etc/rc.syshook.d/update/50-watchdog-selfcheck",
+  "/usr/local/opnsense/mvc/app/library/OPNsense/System/Status/WatchdogSelfCheckStatus.php",
+  "/usr/local/opnsense/scripts/watchdog/safemode.py",
+  "/usr/local/opnsense/scripts/watchdog/selfcheck.py",
+  "/usr/local/opnsense/scripts/watchdog/selfcheck_core.py",
+  "/usr/local/opnsense/scripts/watchdog/selfcheck_data.json",
+  "/usr/local/opnsense/scripts/watchdog/selfcheck_probe.php",
+  "/usr/local/opnsense/service/conf/actions.d/actions_watchdog.conf"
+ ],
+ "parts": {
+  "arm": "the arming of the watchdog"
+ },
+ "plugin": "os-watchdog",
+ "record": "/var/db/os-watchdog/selfcheck.json",
+ "services": true,
+ "state_dir": "/var/db/os-watchdog",
+ "tag": "os-watchdog",
+ "title": "Hardware Watchdog"
+}

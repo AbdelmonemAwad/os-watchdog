@@ -106,6 +106,15 @@ say() {
 	/usr/bin/logger -t os-watchdog "$1"
 }
 
+# Whether the self-check (selfcheck.py) switched the arming off: its record, read by the plugin's safemode.py.
+# Where Python cannot be run, nothing is off.
+held_off() {
+	P=${WATCHDOG_PYTHON:-/usr/local/bin/python3}
+	[ -x "${P}" ] || return 1
+	"${P}" -c 'import sys; sys.path.insert(0, sys.argv[1]); import safemode; sys.exit(0 if safemode.off("arm") else 1)' \
+	    "$(dirname "$0")" 2>/dev/null
+}
+
 stop() {
 	if running; then
 		PID=$(/bin/cat "${PIDFILE}")
@@ -130,6 +139,11 @@ start() {
 	fi
 	if ! wanted; then
 		say "the hardware watchdog is switched off in the settings"
+		stop
+		return
+	fi
+	if held_off; then
+		say "the arming is switched off by the self-check: something it relies on in OPNsense changed; not armed"
 		stop
 		return
 	fi
