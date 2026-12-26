@@ -10,6 +10,13 @@ only shows it.
 Plugin Changelog
 ================
 
+1.0.6
+
+* Self-check at boot and after updates, and a safe mode for the arming of
+  the watchdog
+* Reset reason: each boot by its name, a restart without an orderly
+  shutdown said, older AMD said so
+
 1.0.5
 
 * Every source file names where it comes from and carries the project's
