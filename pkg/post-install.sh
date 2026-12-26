@@ -51,6 +51,8 @@ fi
 # keep the empty register over the real cause - install/install.sh says why.
 [ -e /var/db/os-watchdog/reset-reason.json ] ||
     /usr/local/opnsense/scripts/watchdog/reset_reason.py boot > /dev/null 2>&1 || true
+# At every install and upgrade, the mark of this boot alone - install/install.sh says why.
+/usr/local/opnsense/scripts/watchdog/reset_reason.py mark > /dev/null 2>&1 || true
 /bin/sh /usr/local/opnsense/scripts/watchdog/watchdog.sh start || true
 # On an Intel host, what ichwd said as watchdog.sh loaded it - install/install.sh says why.
 [ -e /var/db/os-watchdog/reset-reason.json ] ||

@@ -89,9 +89,15 @@ printf '{"commit": "%s", "date": "%s", "source": "%s", "installed_at": %s}\n' \
 # made after the start hook read this boot's record, and that read cleared the register: a second
 # one finds it empty. reset_reason.py tells a second read in one boot by kern.boottime, which moves
 # when the clock is stepped, so after a step an update could read the cleared register again and
-# keep "power on" over the real cause (seen in the code, 2026-10-29).
+# keep "power on" over the real cause (seen in the code, 2026-10-29). A boot is now
+# told by its name in the kernel's environment, which no step moves, but a boot that started under an
+# older version has none, so the guard stays.
 [ -e /var/db/os-watchdog/reset-reason.json ] ||
     /usr/local/opnsense/scripts/watchdog/reset_reason.py boot || true
+# At every install and update, the mark of this boot alone - its name in the kernel's environment -
+# so that the next boot can tell whether this one ended in order (reset_reason.py).
+# Nothing is read; once a boot, so the start hook's mark stays as it is.
+/usr/local/opnsense/scripts/watchdog/reset_reason.py mark || true
 /bin/sh /usr/local/opnsense/scripts/watchdog/watchdog.sh start || true
 # On an Intel host the cause is what ichwd says as it attaches, which watchdog.sh has just made it do
 # where nothing had loaded it: kept here where none is kept yet, as the start hook 10 keeps it at

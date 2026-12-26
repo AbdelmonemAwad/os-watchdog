@@ -101,7 +101,14 @@
             if (has([24, 29])) { return {cls: 'warn', what: "{{ lang._('a failed boot') }}"}; }
             if (has([16, 22, 26])) { return {cls: 'warn', what: "{{ lang._('reset pin') }}"}; }
             if (has([1, 2, 4])) { return {cls: 'warn', what: "{{ lang._('power button') }}"}; }
-            if (has([17, 18, 19, 20])) { return {cls: 'ok', what: "{{ lang._('a reboot') }}"}; }
+            /* a software reset is a reboot where the boot before ended in order or that cannot be told
+               (the record's "orderly" true or null), and a restart without one where it did not - a
+               panic's restart, or a reboot past the stop hooks: the bits are the same, the boot's name
+               in the stop hook's line tells them apart, not the clock (reset_reason.py) */
+            if (has([17, 18, 19, 20])) {
+                return r.orderly === false ? {cls: 'warn', what: "{{ lang._('a restart without an orderly shutdown') }}"}
+                                           : {cls: 'ok', what: "{{ lang._('a reboot') }}"};
+            }
             if (has([21])) { return {cls: 'ok', what: "{{ lang._('a sleep state') }}"}; }
             return {cls: 'ok', what: "{{ lang._('power on') }}"};
         }
@@ -159,10 +166,14 @@
             /* Where no record is read - neither an AMD processor of family 17h or later nor an Intel
                one where ichwd speaks (status.py's reset_supported), or a virtual machine - the restart
                is "not available" rather than "not recorded", and a record kept there by an older
-               version is not shown (2026-10-29; Intel since 2026-11-17). */
+               version is not shown (2026-10-29; Intel since 2026-11-17). On an AMD processor before
+               family 17h it is "cause not readable on this CPU" (status.py's reset_not_readable). */
             const supported = data.reset_supported !== false;
+            const unreadable = !supported && !!data.reset_not_readable;
             const reset = supported ? data.reset : null;
-            const r = supported ? restart(reset) : {cls: '', what: "{{ lang._('not available') }}"};
+            const r = supported ? restart(reset) :
+                unreadable ? {cls: '', what: "{{ lang._('cause not readable on this CPU') }}"} :
+                {cls: '', what: "{{ lang._('not available') }}"};
             const when = reset && reset.boot ? new Date(reset.boot * 1000).toLocaleString() : '';
             $cards.append(card(r.cls, 'fa-power-off', "{{ lang._('Last restart') }}", r.what,
                 !supported ? '' : when ? "{{ lang._('since') }}" + ' ' + when :
@@ -210,6 +221,7 @@
                 $rows.append($('<tr/>').append($('<td/>').text('-')).append($('<td/>').text(reasons[25])));
             } else if (!bits.length) {
                 $rows.append($('<tr/>').append($('<td colspan="2" class="text-muted"/>').text(
+                    unreadable ? "{{ lang._('The cause is not readable on this CPU: this plugin reads the record of the chipset only on AMD processors of family 17h or later.') }}" :
                     !supported ? "{{ lang._('Not available on this host.') }}" :
                     ichwd && !reset.said ? "{{ lang._('Nothing was read from ichwd at this boot.') }}" :
                     reset && reset.read_by === 'os-xgs-npu' && !reset.value ?

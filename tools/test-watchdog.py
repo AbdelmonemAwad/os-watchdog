@@ -62,6 +62,7 @@ MEM = os.path.join(TOP, 'mem')
 DMESG = os.path.join(TOP, 'dmesg.boot')
 KEPT = os.path.join(TOP, 'db', 'reset-reason.json')
 BOOTS = os.path.join(TOP, 'db', 'boots.json')
+SHUTDOWN = os.path.join(TOP, 'db', 'shutdown.json')
 PROJECT = os.path.join(TOP, 'xgs', 'reset_reason.py')
 PROJECT_KEPT = os.path.join(TOP, 'xgs-db', 'reset-reason.json')
 BOOT = 1763337600
@@ -69,7 +70,7 @@ BOOT = 1763337600
 os.environ.update({
     'XGS_RESET_MEM': MEM, 'XGS_RESET_OFFSET': '0', 'XGS_RESET_DMESG': DMESG, 'XGS_RESET_STATE': KEPT,
     'XGS_RESET_PROJECT': PROJECT, 'XGS_RESET_PROJECT_STATE': PROJECT_KEPT, 'XGS_RESET_VM_GUEST': 'none',
-    'XGS_RESET_BOOTS': BOOTS,
+    'XGS_RESET_BOOTS': BOOTS, 'XGS_RESET_SHUTDOWN': SHUTDOWN,
 })
 with open(DMESG, 'w', encoding='utf-8') as handle:
     handle.write('CPU: AMD Ryzen Embedded\n  Origin="AuthenticAMD"  Id=0x810f81  Family=0x17  Model=0x18\n')
@@ -86,16 +87,27 @@ rr = load('reset_reason')
 logged = []
 rr.log = logged.append
 rr.boot_time = lambda: BOOT
+# The kernel's environment as kenv(1) keeps it for one boot: the loader starts every boot with it anew,
+# so a new boot here starts with it empty (KENV.clear())
+KENV = {}
+rr.kenv_get = KENV.get
+rr.kenv_set = KENV.__setitem__
+
+
+def register(value):
+    """The register as the file standing in for it holds it, and nothing else changed."""
+    with open(MEM, 'wb') as handle:
+        handle.write(value.to_bytes(4, 'little'))
 
 
 def chipset(value):
-    """The register as the file standing in for it holds it; no record kept yet, no mark of a boot,
-    os-xgs-npu absent."""
-    with open(MEM, 'wb') as handle:
-        handle.write(value.to_bytes(4, 'little'))
-    for path in (KEPT, BOOTS, PROJECT, PROJECT_KEPT):
+    """A new boot: the register as the file standing in for it holds it; no record kept yet, no mark of
+    a boot, no shutdown line, the kernel's environment empty, os-xgs-npu absent."""
+    register(value)
+    for path in (KEPT, BOOTS, SHUTDOWN, PROJECT, PROJECT_KEPT):
         if os.path.exists(path):
             os.remove(path)
+    KENV.clear()
     del logged[:]
 
 
@@ -143,7 +155,13 @@ check('read by this plugin, bit 25: watchdog true', (record.get('watchdog'), rec
       (True, 'os-watchdog'))
 check('read by this plugin, bit 25: its line in the system log', len(said()), 1)
 check('read by this plugin, bit 25: the line names the reader', 'read by os-watchdog' in ''.join(said()), True)
-check('read by this plugin: no mark of the boot left, as on Intel', os.path.exists(BOOTS), False)
+with open(BOOTS, encoding='utf-8') as handle:
+    mark = json.load(handle)
+check('read by this plugin: the mark of this boot left, as on Intel since 2026-11-17, named in the kernel\'s '
+      'environment', (mark.get('boot'), mark.get('boot_id'), record.get('boot_id')),
+      (BOOT, KENV.get(rr.BOOT_ID), KENV.get(rr.BOOT_ID)))
+check('the name is a random word of 16 hex digits, nothing of the clock in it',
+      bool(re.fullmatch(r'[0-9a-f]{16}', KENV.get(rr.BOOT_ID) or '')), True)
 
 # a bit 25 that may be one an earlier boot left: null, no line - not a reset to report
 for name, earlier in (('no record of the boot before (a first boot)', None),
@@ -232,6 +250,235 @@ finally:
 check("os-xgs-npu's mark names its read_at: its record is this boot's, the clock stepped or not", marked,
       ('0x02080800', True))
 check("os-xgs-npu's mark names another read: its record is not this boot's", other, (None, None))
+chipset(0)
+project({'boot': BOOT, 'read_at': BOOT + 20, 'value': '0x00080800', 'read_by': 'os-xgs-npu'})
+rr.at_boot()
+check("os-xgs-npu's record: kept with this boot's name and whether the boot before ended in order",
+      (kept().get('boot_id'), 'orderly' in kept()), (KENV.get(rr.BOOT_ID), True))
+
+# ---------------------------------------------------------------- 1b. a boot by its name; an orderly shutdown (#701)
+
+
+def new_boot(value, boottime=BOOT):
+    """The host restarts: the register as the chipset left it, the kernel's environment empty again (the
+    loader gives every boot its own), kern.boottime as the new boot has it; what was kept on disk stays."""
+    register(value)
+    KENV.clear()
+    rr.boot_time = lambda: boottime
+    del logged[:]
+
+
+def shutdown_line():
+    with open(SHUTDOWN, encoding='utf-8') as handle:
+        return json.load(handle)
+
+
+try:
+    # a second `boot` in one boot (an installer's) after ntpd stepped the clock: kern.boottime moved an hour,
+    # back or on; the boot's name did not, and the record read first stays - not the register it cleared
+    for name, step in (('back', -3600), ('on', 3600)):
+        chipset(0x00080800)
+        rr.at_boot()
+        first = kept()
+        register(0)
+        del logged[:]
+        rr.boot_time = lambda: BOOT + step
+        rr.at_boot()
+        check('boot again in one boot, the clock stepped %s an hour: the record read first stays' % name,
+              (kept(), [line for line in logged if 'last reset' in line]), (first, []))
+        check('boot again in one boot, the clock stepped %s an hour: the mark as it was' % name,
+              (rr.kept_now(BOOTS).get('boot'), rr.kept_now(BOOTS).get('boot_id')), (BOOT, first.get('boot_id')))
+        rr.boot_time = lambda: BOOT
+    # and the other way: a new boot whose kern.boottime falls within five seconds of the boot before's (the
+    # clock put back between them) is a new boot by its name, and its register is read
+    chipset(0x00080800)
+    rr.at_boot()
+    before_name = kept().get('boot_id')
+    new_boot(0x02000800, BOOT + 2)
+    rr.at_boot()
+    check("a new boot 2 s of kern.boottime from the boot before's: read, by its name", (
+        kept().get('value'), kept().get('boot_id') not in (None, before_name), rr.kept_now(BOOTS).get('before_id')),
+        ('0x02000800', True, before_name))
+
+    # the line of the stop hook 24: an orderly shutdown names its boot, and the next boot says so
+    chipset(0x00080800)
+    rr.at_boot()
+    check('the first boot named: whether the boot before ended in order cannot be told (null)',
+          (kept().get('orderly'), rr.kept_now(BOOTS).get('orderly')), (None, None))
+    first_name = kept().get('boot_id')
+    rr.main(['reset_reason.py', 'shutdown'])
+    check('shutdown: the line names this boot', shutdown_line().get('boot_id'), first_name)
+    new_boot(0x00080800)
+    rr.at_boot()
+    check('the boot after an orderly shutdown: orderly true, in the mark and the record',
+          (kept().get('orderly'), rr.kept_now(BOOTS).get('orderly'), rr.kept_now(BOOTS).get('before_id')),
+          (True, True, first_name))
+    # this boot ends with no shutdown line of its own (a panic's restart, or a reset): the line names the
+    # boot before it, not this one
+    new_boot(0x00080800)
+    rr.at_boot()
+    check('the boot after one that reached no stop hook 24: orderly false', kept().get('orderly'), False)
+    # the clock put back an hour within a boot that ends in order: its line falls, by the clock, before the
+    # boot's start (what #701 saw) - only the names are compared, and it is orderly
+    rr.boot_time = lambda: BOOT - 3600
+    rr.main(['reset_reason.py', 'shutdown'])
+    new_boot(0x00080800)
+    rr.at_boot()
+    check('an orderly shutdown after the clock went back an hour in its boot: orderly true, by its name',
+          kept().get('orderly'), True)
+    # a line that names no boot (kenv kept nothing then), and a boot before named by no mark (a version
+    # before this): neither tells - null, never false
+    with open(SHUTDOWN, 'w', encoding='utf-8') as handle:
+        json.dump({'boot_id': None, 'at': BOOT + 50}, handle)
+    new_boot(0x00080800)
+    rr.at_boot()
+    check('a shutdown line with no name: orderly null', kept().get('orderly'), None)
+    rr.main(['reset_reason.py', 'shutdown'])
+    with open(BOOTS, 'w', encoding='utf-8') as handle:
+        json.dump({'boot': BOOT - 86400, 'before': None}, handle)
+    new_boot(0x00080800)
+    rr.at_boot()
+    check('the boot before marked by a version before this, with no name: orderly null',
+          (kept().get('orderly'), rr.kept_now(BOOTS).get('before')), (None, BOOT - 86400))
+    check('a shutdown line that names another boot: orderly false',
+          (rr.orderly_before('0123456789abcdef'), bool(shutdown_line().get('boot_id'))), (False, True))
+    os.remove(SHUTDOWN)
+    check('no shutdown line at all, the boot before named: orderly false', rr.orderly_before('0123456789abcdef'), False)
+    check('the boot before has no name: orderly null, whatever the line says', rr.orderly_before(None), None)
+    KENV[rr.BOOT_ID] = 'not-a-name'
+    check('a name not of the form a boot is given is no name', rr.boot_id(), None)
+
+    # a snapshot (a boot environment) made in a boot and started later: it holds the mark of that boot and the
+    # line of the one before it; the line of the boot that ended just now is in the system it was left in
+    def boot_from(root):
+        new_boot(0x00080800)
+        KENV[rr.ROOT] = root
+        rr.at_boot()
+        return kept().get('orderly')
+
+    chipset(0x00080800)
+    first, other = 'zfs:zroot/ROOT/default', 'zfs:zroot/ROOT/20261226'
+    boot_from(first)
+    rr.main(['reset_reason.py', 'shutdown'])
+    check('two boots of one system: orderly true, the root file system in the mark',
+          (boot_from(first), rr.kept_now(BOOTS).get('root')), (True, first))
+    snapshot = {}
+    for path in (BOOTS, SHUTDOWN, KEPT):
+        with open(path, 'rb') as handle:
+            snapshot[path] = handle.read()
+    rr.main(['reset_reason.py', 'shutdown'])
+    left = {}
+    for path in snapshot:
+        with open(path, 'rb') as handle:
+            left[path] = handle.read()
+        with open(path, 'wb') as handle:
+            handle.write(snapshot[path])
+    check('the first start of the snapshot, after an orderly reboot: it cannot tell (null), and is not a restart without '
+          'an orderly shutdown', boot_from(other), None)
+    check('and its mark names the boot it was made in by its time alone',
+          [rr.kept_now(BOOTS).get(key) for key in ('root', 'before', 'before_id', 'orderly')],
+          [other, json.loads(snapshot[BOOTS].decode())['boot'], None, None])
+    rr.main(['reset_reason.py', 'shutdown'])
+    check('the next boot of the snapshot: orderly true', boot_from(other), True)
+    check('and one that reached no stop hook 24 is said: orderly false', boot_from(other), False)
+    for path in left:
+        with open(path, 'wb') as handle:
+            handle.write(left[path])
+    check('back in the system it was left in: its own last boot is the one before', boot_from(first), True)
+
+    # the line cannot be written, as on a full disk: the next boot cannot tell, and does not call it one without
+    # an orderly shutdown
+    rr.SHUTDOWN = os.path.join(KEPT, 'no-room')
+    rr.main(['reset_reason.py', 'shutdown'])
+    rr.SHUTDOWN = SHUTDOWN
+    check("a shutdown whose line cannot be written: this boot's mark is gone, and nothing half written is left",
+          (os.path.exists(BOOTS), [name for name in os.listdir(os.path.dirname(BOOTS)) if name.endswith('.new')]), (False, []))
+    check('the boot after it: orderly null', (boot_from(first), kept().get('value')), (None, '0x00080800'))
+
+    # `mark`, from the installers: names the boot and marks it, reads nothing; once a boot
+    chipset(0x02000800)
+    rr.main(['reset_reason.py', 'mark'])
+    mark = rr.kept_now(BOOTS)
+    with open(MEM, 'rb') as handle:
+        check('mark: the boot named and marked, no record, the register as it was',
+              (bool(mark.get('boot_id')), mark.get('boot_id') == KENV.get(rr.BOOT_ID), os.path.exists(KEPT),
+               handle.read()), (True, True, False, (0x02000800).to_bytes(4, 'little')))
+    rr.at_boot()
+    check('boot after mark in the same boot: the mark as it was, the register read',
+          (rr.kept_now(BOOTS), kept().get('value'), kept().get('boot_id')), (mark, '0x02000800', mark.get('boot_id')))
+    # a mark a version before this left in this boot, with no name: named now, as it was otherwise
+    chipset(0)
+    with open(BOOTS, 'w', encoding='utf-8') as handle:
+        json.dump({'boot': BOOT, 'before': BOOT - 86400}, handle)
+    rr.main(['reset_reason.py', 'mark'])
+    check("mark over this boot's mark left with no name: named, the boot before as it was",
+          (rr.kept_now(BOOTS).get('boot_id') == KENV.get(rr.BOOT_ID), rr.kept_now(BOOTS).get('before')),
+          (True, BOOT - 86400))
+    # the same after ntpd stepped the clock an hour: kern.boottime is not the mark's, and the mark is this boot's
+    for refused in (False, True):
+        chipset(0)
+        with open(BOOTS, 'w', encoding='utf-8') as handle:
+            json.dump({'boot': BOOT - 3600, 'before': BOOT - 86400}, handle)
+        setter = rr.kenv_set
+        if refused:
+            rr.kenv_set = lambda name, value: None
+        rr.main(['reset_reason.py', 'mark'])
+        rr.kenv_set = setter
+        mark = rr.kept_now(BOOTS)
+        check('the same once the clock was stepped, %s: this boot is not counted twice'
+              % ('no name taken' if refused else 'named'),
+              (mark.get('boot'), mark.get('before'), mark.get('boot_id') == KENV.get(rr.BOOT_ID), rr.BOOT_ID in KENV),
+              (BOOT - 3600, BOOT - 86400, True, not refused))
+
+    # nothing of this in a virtual machine
+    chipset(0x00080800)
+    rr.VM_GUEST = 'kvm'
+    rr.main(['reset_reason.py', 'shutdown'])
+    rr.main(['reset_reason.py', 'mark'])
+    check('a virtual machine: shutdown and mark keep nothing', (os.path.exists(SHUTDOWN), os.path.exists(BOOTS)),
+          (False, False))
+finally:
+    rr.VM_GUEST = 'none'
+    rr.boot_time = lambda: BOOT
+
+# ---------------------------------------------------------------- 1c. an AMD processor before family 17h (#454)
+
+with open(DMESG, encoding='utf-8') as handle:
+    ZEN = handle.read()
+for family, cpu in ((0x15, 'CPU: AMD RX-421ND Radeon R5, 4C+5G (2096.11-MHz K8-class CPU)\n'
+                           '  Origin="AuthenticAMD"  Id=0x660f01  Family=0x15  Model=0x60  Stepping=1\n'),
+                    (0x16, 'CPU: AMD GX-412TC SOC (998.18-MHz K8-class CPU)\n'
+                           '  Origin="AuthenticAMD"  Id=0x730f01  Family=0x16  Model=0x30  Stepping=1\n')):
+    with open(DMESG, 'w', encoding='utf-8') as handle:
+        handle.write(cpu)
+    chipset(0x02080800)
+    rr.at_boot()
+    record = kept()
+    with open(MEM, 'rb') as handle:
+        register_after = handle.read()
+    check('family %xh: a record that the cause is not readable on this CPU, nothing read' % family,
+          (record.get('readable'), record.get('value'), record.get('bits'), record.get('watchdog'),
+           record.get('note', '').startswith(rr.NOT_READABLE + ': '), record.get('read_by')),
+          (False, None, [], None, True, 'os-watchdog'))
+    check('family %xh: the register left alone, no line in the log' % family,
+          (register_after, logged), ((0x02080800).to_bytes(4, 'little'), []))
+    check('family %xh: the boot named and marked, as elsewhere' % family,
+          (record.get('boot_id') == KENV.get(rr.BOOT_ID), rr.kept_now(BOOTS).get('boot_id') == KENV.get(rr.BOOT_ID)),
+          (True, True))
+    rr.boot_time = lambda: BOOT - 3600
+    rr.at_boot()
+    rr.boot_time = lambda: BOOT
+    check('family %xh: boot again in the same boot, the clock stepped: the record as it was' % family, kept(), record)
+    check('family %xh: older_amd' % family, rr.older_amd(), family)
+rr.VM_GUEST = 'kvm'
+chipset(0x02080800)
+rr.at_boot()
+check('family 15h in a virtual machine: nothing kept, as in any virtual machine', (os.path.exists(KEPT), rr.older_amd()),
+      (False, None))
+rr.VM_GUEST = 'none'
+with open(DMESG, 'w', encoding='utf-8') as handle:
+    handle.write(ZEN)
+check('family 17h: older_amd is none, the register is read', rr.older_amd(), None)
 
 # ---------------------------------------------------------------- 2. the coprocessor's watchdog (svc-5-08)
 
@@ -422,15 +669,17 @@ def intel(kmsg, earlier=None, dmesg_boot=None, guest='none', tag=TAG, mark=(BOOT
     unless it names another boot), dmesg.boot - as rc wrote it early in this boot, before the start
     hooks: by default kmsg without this boot's lines from ichwd - kern.vm_guest, kern.boot_tag, and
     the mark the start hook 07 left (mark: its boot and the boot before it names; by default this
-    boot's, naming the boot before; None: no mark). No record of this boot yet, no line logged."""
+    boot's, naming the boot before; None: no mark), as a version before the boots' names left it, with no
+    names. No record of this boot yet, no line logged, the kernel's environment empty."""
     rr.DMESG, rr.KMSG, rr.VM_GUEST, rr.BOOT_TAG = INTEL_DMESG, KMSG, guest, tag
+    KENV.clear()
     if dmesg_boot is None:
         head, _, this = kmsg.rpartition(TAG)
         dmesg_boot = head + _ + '\n'.join(line for line in this.split('\n') if 'ichwd' not in line)
     for path, text in ((KMSG, kmsg), (INTEL_DMESG, dmesg_boot)):
         with open(path, 'w', encoding='utf-8') as handle:
             handle.write(text)
-    for path in (KEPT, BOOTS):
+    for path in (KEPT, BOOTS, SHUTDOWN):
         if os.path.exists(path):
             os.remove(path)
     os.makedirs(os.path.dirname(KEPT), exist_ok=True)
@@ -449,11 +698,19 @@ def fields(*names):
 
 
 def marked():
-    """The mark of a boot as `boot` left it, or None where there is none."""
+    """The mark of a boot as `boot` left it, by kern.boottime - its boot and the boot before it names -
+    or None where there is none. Its names are mark_names()'."""
     if not os.path.exists(BOOTS):
         return None
     with open(BOOTS, encoding='utf-8') as handle:
-        return json.load(handle)
+        mark = json.load(handle)
+    return {'boot': mark.get('boot'), 'before': mark.get('before')}
+
+
+def mark_names():
+    """The names a mark keeps: this boot's, and the boot before's."""
+    mark = rr.kept_now(BOOTS)
+    return mark.get('boot_id'), mark.get('before_id')
 
 
 # ichwd's line, where ichwd attached in the boot before - as in the test of 2026-10-29
@@ -573,15 +830,23 @@ check('ichwd again in the same boot: the record kept first stays', kept(), first
 # and stopped before 10 kept no record, so where the boot after it has lost the messages of the boots before
 # (a board that clears its memory as it starts), the record kept two boots back is not taken for the boot
 # before's - null; where that boot reached 10, its record is the boot before's - true
-def hooks(boot, kmsg, to_10=True):
+def hooks(boot, kmsg, to_10=True, step=0, orderly=False, root=None):
     """One boot of an Intel host by its start hooks: 07 runs boot, and 10 ichwd unless the boot stopped
-    before it; kmsg, what dmesg prints by then."""
+    before it; kmsg, what dmesg prints by then. step: what ntpd moved the clock by between 07 and 10,
+    and so kern.boottime; orderly: the boot ends in order, by the stop hook 24 (shutdown); root: the root
+    file system it started from."""
     rr.boot_time = lambda: boot
+    KENV.clear()
+    if root:
+        KENV[rr.ROOT] = root
     with open(KMSG, 'w', encoding='utf-8') as handle:
         handle.write(kmsg)
     rr.at_boot()
+    rr.boot_time = lambda: boot + step
     if to_10:
         rr.after_driver()
+    if orderly:
+        rr.at_shutdown()
 
 
 LOST = '[434] end of an older boot\n'          # what the buffer kept of the boots before this one
@@ -599,6 +864,52 @@ check('the start hooks, the boot before stopped between 07 and 10, the messages 
       outcome[True], (BOOT, None, UNTOLD, {'boot': BOOT, 'before': BEFORE}))
 check('the start hooks, the boot before through 10, the messages gone: true, by its record',
       outcome[False], (BOOT, True, None, {'boot': BOOT, 'before': BEFORE}))
+
+# a snapshot started for the first time holds the mark and the record of the boot it was made in, the last one
+# known there: its record is taken for the boot before's, as in the same system started again - true
+try:
+    for root in ('zfs:zroot/ROOT/snapshot', 'zfs:zroot/ROOT/default'):
+        intel(QUIET_BOOT, mark=None)
+        hooks(BEFORE, QUIET_BOOT, root='zfs:zroot/ROOT/default')
+        hooks(BOOT, LOST + TIMEOUT_BOOT, root=root)
+        check('the start hooks, a boot from %s, the messages gone' % root,
+              fields('boot', 'watchdog', 'note') + (marked(),), (BOOT, True, None, {'boot': BOOT, 'before': BEFORE}))
+    # the plugin updated, by a version that named no boot, in a boot whose clock was stepped after its hooks
+    intel(QUIET_BOOT, dict(ATTACHED, boot=BEFORE - 3600), mark=(BEFORE - 3600, TWO_BACK))
+    rr.boot_time = lambda: BEFORE
+    KENV.clear()
+    rr.at_install()
+    hooks(BOOT, LOST + TIMEOUT_BOOT)
+    check('the first boot after an update made once the clock was stepped, the messages gone: true, by its record',
+          fields('boot', 'watchdog', 'note') + (marked(),), (BOOT, True, None, {'boot': BOOT, 'before': BEFORE - 3600}))
+finally:
+    rr.boot_time = lambda: BOOT
+
+# the same with ntpd stepping the clock back an hour between 07 and 10 in every boot: kern.boottime at 10
+# is not the mark's, and by it the boot before's record was not found (null); by the
+# boots' names it is - and ichwd's record of this boot carries whether the boot before ended in order
+try:
+    for ended in (True, False):
+        intel(QUIET_BOOT, mark=None)
+        hooks(TWO_BACK, QUIET_BOOT, step=-3600, orderly=True)
+        hooks(BEFORE, LOST + QUIET_BOOT, step=-3600, orderly=ended)
+        before_name = rr.kept_now(BOOTS).get('boot_id')
+        hooks(BOOT, LOST + TIMEOUT_BOOT, step=-3600)
+        check('the start hooks, the clock stepped back between 07 and 10, the boot before %s: true by the names, '
+              'orderly %s' % ('ended in order' if ended else 'reached no stop hook 24', json.dumps(ended)),
+              fields('boot', 'watchdog', 'note', 'orderly') + (mark_names()[1] == before_name,),
+              (BOOT - 3600, True, None, ended, True))
+    # a record with another boot's name is not the boot before's, though its kern.boottime is the mark's
+    intel('[434] end of an older boot\n' + TIMEOUT_BOOT, dict(ATTACHED, boot_id='00000000000000aa'), mark=None)
+    with open(BOOTS, 'w', encoding='utf-8') as handle:
+        json.dump({'boot': BOOT, 'boot_id': '00000000000000cc', 'before': BEFORE, 'before_id': '00000000000000bb',
+                   'orderly': None}, handle)
+    KENV[rr.BOOT_ID] = '00000000000000cc'
+    rr.after_driver()
+    check("ichwd's line, the record kept names another boot than the boot before, at the mark's kern.boottime: null",
+          fields('watchdog', 'note', 'boot_id'), (None, UNTOLD, '00000000000000cc'))
+finally:
+    rr.boot_time = lambda: BOOT
 
 # nothing in a virtual machine, as on AMD; nothing for ichwd to say on AMD
 intel(RESET_BOOT + TIMEOUT_BOOT, guest='kvm', mark=None)
@@ -629,6 +940,21 @@ for name, dmesg_boot, guest, driver, record, want in (
         handle.write(dmesg_boot)
     st.reset_reason.DMESG, st.reset_reason.VM_GUEST = INTEL_DMESG, guest
     check('status.py, %s: reset_supported %s' % (name, want), st.reset_supported(driver, record), want)
+# where reset_supported is false for an AMD processor before family 17h, the page is told why: the cause is
+# not readable on this CPU - not on Intel, family 17h, or in a virtual machine
+for name, dmesg_boot, guest, want in (
+        ('AMD family 15h', 'Origin="AuthenticAMD"  Id=0x660f01  Family=0x15\n', 'none', True),
+        ('AMD family 16h', 'Origin="AuthenticAMD"  Id=0x730f01  Family=0x16\n', 'none', True),
+        ('AMD family 15h in a virtual machine', 'Origin="AuthenticAMD"  Id=0x660f01  Family=0x15\n', 'kvm', False),
+        ('AMD family 17h', 'Origin="AuthenticAMD"  Id=0x810f81  Family=0x17\n', 'none', False),
+        ('Intel', booted(), 'none', False)):
+    with open(INTEL_DMESG, 'w', encoding='utf-8') as handle:
+        handle.write(dmesg_boot)
+    st.reset_reason.DMESG, st.reset_reason.VM_GUEST = INTEL_DMESG, guest
+    note = st.reset_not_readable()
+    check('status.py, %s: reset_not_readable %s' % (name, 'says so' if want else 'none'),
+          bool(note) and note.startswith('cause not readable on this CPU'), want)
+st.reset_reason.VM_GUEST = 'none'
 
 with open(VOLT, encoding='utf-8') as handle:
     volt = handle.read()
@@ -659,6 +985,42 @@ check('the page says where the record is read: AMD, Intel where ichwd speaks, no
       "On Intel: only whether the hardware watchdog caused it, as ichwd says when it attaches - where ichwd knows the "
       "chipset and this plugin arms the timer, so the setting is on and neither os-xgs-npu nor another watchdogd holds "
       "the timer. Not in a virtual machine." in volt, True)
+# a software reset (bits 17-20) is "a reboot" where the boot before ended in order or that cannot be told, and
+# "a restart without an orderly shutdown" where it did not (#701)
+check('the page: a software reset without an orderly shutdown is said so, a warning; a reboot otherwise',
+      "return r.orderly === false ? {cls: 'warn', what: \"{{ lang._('a restart without an orderly shutdown') }}\"}\n"
+      "                                           : {cls: 'ok', what: \"{{ lang._('a reboot') }}\"};" in volt, True)
+check('the page: the software reset bits still read after the hardware ones',
+      0 < volt.find('if (has([24, 29]))') < volt.find('if (has([17, 18, 19, 20]))'), True)
+# an AMD processor before family 17h: the card and the row say the cause is not readable on this CPU (#454)
+check('the page: "cause not readable on this CPU" on the card, where status.py says so',
+      ("const unreadable = !supported && !!data.reset_not_readable;" in volt,
+       "unreadable ? {cls: '', what: \"{{ lang._('cause not readable on this CPU') }}\"}" in volt), (True, True))
+check('the page: the row says why, before "Not available on this host."',
+      0 < volt.find("unreadable ? \"{{ lang._('The cause is not readable on this CPU: this plugin reads the record of "
+                    "the chipset only on AMD processors of family 17h or later.') }}\"")
+      < volt.find("!supported ? \"{{ lang._('Not available on this host.') }}\""), True)
+with open(os.path.join(ROOT, 'src', 'opnsense', 'scripts', 'watchdog', 'i18n', 'ui', 'source.json'),
+          encoding='utf-8') as handle:
+    catalogue = json.load(handle)
+check('the new strings are in the catalogue for translation',
+      [text in catalogue for text in ('a restart without an orderly shutdown', 'cause not readable on this CPU',
+                                      'The cause is not readable on this CPU: this plugin reads the record of the '
+                                      'chipset only on AMD processors of family 17h or later.')], [True] * 3)
+
+# the line of an orderly shutdown: written by the stop hook 24, after the timer is disarmed (#701)
+HOOK24 = os.path.join(ROOT, 'src', 'etc', 'rc.syshook.d', 'stop', '24-watchdog')
+with open(HOOK24, encoding='utf-8') as handle:
+    hook = handle.read()
+check('stop/24: reset_reason.py shutdown after watchdog.sh stop',
+      0 <= hook.find('/bin/sh "${SCRIPT}" stop') < hook.find('"${R}" shutdown') and
+      'R=/usr/local/opnsense/scripts/watchdog/reset_reason.py' in hook, True)
+for installer in (('install', 'install.sh'), ('pkg', 'post-install.sh')):
+    with open(os.path.join(ROOT, *installer), encoding='utf-8') as handle:
+        text = handle.read()
+    check('%s: reset_reason.py mark at every install, after boot and before watchdog.sh start' % '/'.join(installer),
+          0 <= text.find('reset_reason.py boot') < text.find('reset_reason.py mark')
+          < text.find('watchdog.sh start'), True)
 
 # ichwd's word is read after watchdog.sh loads the driver: by the start hook 10 at every boot, and by
 # both installers where no record is kept yet, as they read the chipset's

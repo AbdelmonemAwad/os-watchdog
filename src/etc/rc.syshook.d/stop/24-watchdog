@@ -20,7 +20,15 @@
 # the timer is still armed. Until 2026-11-06 this was 04-watchdog, before anything else, so it never
 # was; os-xgs-npu's own 23-xgs-watchdog moved the same way that day. Still before 80-freebsd, which
 # stops the services.
+#
+# Then the line that this boot reached this hook in an orderly shutdown, with the boot's name in the
+# kernel's environment - scripts/watchdog/reset_reason.py shutdown. The next boot's record says by
+# that name whether the boot before ended in order, and never by the line's time: told by the clock,
+# a shutdown after the clock went back within its boot falls before the boot's start, and an orderly
+# reboot is taken for a reset (os-xgs-npu #701).
 SCRIPT=/usr/local/opnsense/scripts/watchdog/watchdog.sh
 [ -f "${SCRIPT}" ] || exit 0
 /bin/sh "${SCRIPT}" stop > /dev/null 2>&1
+R=/usr/local/opnsense/scripts/watchdog/reset_reason.py
+[ -x "${R}" ] && "${R}" shutdown > /dev/null 2>&1
 exit 0
