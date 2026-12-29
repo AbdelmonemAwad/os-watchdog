@@ -39,7 +39,7 @@ Arms the hardware watchdog of the host, so a host that stops running is reset by
 
 > **1.0.7, the newest release (2026-12-29):** a watchdogd that has not ended when it was asked to is no
 > longer called disarmed ([its
-> notes](https://github.com/AbdelmonemAwad/os-watchdog/releases/tag/v1.0.7)). 1.0.6 (2026-12-27) brought the
+> notes](https://github.com/AbdelmonemAwad/os-watchdog/releases/tag/v1.0.7)). 1.0.6 (2026-12-26) brought the
 > self-check.
 >
 > **1.0.5 (2026-12-20):** every source file names where it comes from and carries
