@@ -16,8 +16,11 @@ switches off, with stand-ins and no OPNsense; the common part is tools/test-self
     not there, or not executable, failing;
   - watchdogd: a stand-in printing FreeBSD's usage passes, one without -I fails, none there fails; one that does not
     end in time or is not started has given no answer; while the plugin's own runs, none is asked;
-  - in use while on and os-xgs-npu's script does not hold the timer; switch() stops and starts watchdog.sh;
-  - watchdog.sh start arms nothing while the arming is off, and says why.
+  - in use while on and os-xgs-npu's script does not hold the timer; switch() stops and starts watchdog.sh, and
+    what did not start or has not ended is not done;
+  - watchdog.sh start arms nothing while the arming is off, and says why;
+  - watchdog.sh stop, with a process standing in for watchdogd: one that ends is disarmed and its pid file goes; one
+    that does not end in 5 seconds is said to hold the timer still and keeps its pid file, and a restart leaves it.
 
     python3 tools/test-selfcheck.py
 """
@@ -28,6 +31,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, 'src', 'opnsense', 'scripts', 'watchdog')
@@ -54,7 +59,7 @@ for name, text in CORE.items():
     open(os.path.join(WORK, name), 'w').write(text)
 hook = os.path.join(WORK, 'rc.syshook.d', 'stop', '24-watchdog')
 ok('stop hook' in selfcheck.stop_hooks() and 'not there' in selfcheck.stop_hooks(),
-   'the plugin\'s own stop hook not there fails: a halt would leave the timer armed')
+   'the plugin\'s own stop hook not there fails: nothing of the plugin would disarm the timer')
 os.makedirs(os.path.dirname(hook))
 shutil.copy(os.path.join(ROOT, 'src', 'etc', 'rc.syshook.d', 'stop', '24-watchdog'), hook)
 os.chmod(hook, 0o644)
@@ -63,7 +68,7 @@ ok('not executable' in selfcheck.stop_hooks(),
 os.chmod(hook, 0o755)
 ok(selfcheck.stop_hooks() == '', 'OPNsense 26.7\'s halt, reboot and shutdown run the stop hooks, and the plugin\'s is there')
 open(os.path.join(WORK, 'rc.reboot'), 'w').write('#!/bin/sh\n/sbin/shutdown -or now\n')
-ok('rc.reboot' in selfcheck.stop_hooks(), 'a reboot that no longer runs them fails: the timer would stay armed')
+ok('rc.reboot' in selfcheck.stop_hooks(), 'a reboot that no longer runs them fails: nothing of the plugin would disarm it')
 selfcheck.INIT = os.path.join(WORK, 'init.shutdown')
 HOOKED = '#!/bin/sh\nif [ -f /usr/local/etc/rc.shutdown ]; then exec /usr/local/etc/rc.shutdown; fi\n#!/bin/sh\n'
 open(selfcheck.INIT, 'w').write(HOOKED)
@@ -158,6 +163,60 @@ env['SELFCHECK_RECORD'] = ''
 env['WATCHDOG_PYTHON'] = os.path.join(WORK, 'no-python')
 out = subprocess.run(['sh', script, 'start'], capture_output=True, text=True, env=env)
 ok('self-check' not in out.stdout, 'without Python to read the record, nothing is taken as off')
+
+
+# ------------------------------------------------------------------------ watchdog.sh, stop
+def standin(obeys):
+    """A process in watchdogd's place, its pid in the plugin's pid file: ended by SIGTERM as watchdogd is, or not.
+    Waited for as it ends, so that nothing of it is left that would still answer to its pid."""
+    child = subprocess.Popen([sys.executable, '-c', 'import signal, time\n%s\nprint("up", flush=True)\ntime.sleep(60)' % (
+        '' if obeys else 'signal.signal(signal.SIGTERM, signal.SIG_IGN)')], stdout=subprocess.PIPE, text=True)
+    child.stdout.readline()
+    threading.Thread(target=child.wait, daemon=True).start()
+    with open(env['WATCHDOG_PIDFILE'], 'w') as handle:
+        handle.write('%d' % child.pid)
+    return child
+
+
+def watchdog(what):
+    done = subprocess.run(['sh', script, what], capture_output=True, text=True, env=env)
+    return done.stdout.splitlines() if done.returncode == 0 else ['ended with status %d' % done.returncode]
+
+
+def named():
+    """The pid the plugin's pid file holds, None without one."""
+    return int(open(env['WATCHDOG_PIDFILE']).read()) if os.path.exists(env['WATCHDOG_PIDFILE']) else None
+
+
+selfcheck.PIDFILE = env['WATCHDOG_PIDFILE']
+NO_TIMER = 'no hardware watchdog timer this plugin knows on this host; nothing armed'
+standin(obeys=True)
+lines = watchdog('stop')
+ok((lines, named()) == (['disarmed'], None), 'stop: a watchdogd that ends is disarmed, and its pid file goes: %s' % lines)
+ok(watchdog('stop') == ['not armed by this plugin'], 'and a second stop finds none')
+standin(obeys=True)
+lines = watchdog('restart')
+ok(lines == ['disarmed', NO_TIMER], 'restart: it is stopped, then the timer is looked for again: %s' % lines)
+child = standin(obeys=False)
+STAYS = 'watchdogd %d was asked to stop and has not ended after 5 seconds; the timer is still armed' % child.pid
+began = time.monotonic()
+lines = watchdog('stop')
+ok(lines == [STAYS] and time.monotonic() - began >= 5,
+   'stop: one that has not ended in 5 seconds is said so, and not "disarmed": %s' % lines)
+ok(named() == child.pid and watchdog('status')[0].startswith('armed by this plugin') and selfcheck.residue('arm'),
+   'its pid file stays: it is still this plugin\'s, for the status and for the self-check')
+said[0] = STAYS + '\n'
+for off in (True, False):
+    try:
+        selfcheck.switch('arm', off)
+        ok(False, 'one that has not ended is not switched %s' % ('off' if off else 'on'))
+    except RuntimeError as error:
+        ok(STAYS in str(error), 'one that has not ended is not switched %s, and is tried again' % ('off' if off else 'on'))
+lines = watchdog('restart')
+ok(lines == [STAYS] and named() == child.pid, 'restart: it is not called armed already, and none is started beside it: %s' % lines)
+child.kill()
+child.wait()
+ok(watchdog('stop') == ['not armed by this plugin'], 'once it has ended there is none')
 
 shutil.rmtree(WORK, ignore_errors=True)
 print('%d failed' % len(FAILED) if FAILED else 'all passed')

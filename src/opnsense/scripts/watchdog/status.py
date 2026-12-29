@@ -20,7 +20,8 @@ the cause is not readable on this CPU (reset_not_readable, reset_reason.py's not
     status.py
 
 Read only: no driver is loaded and nothing is armed or disarmed here - watchdog.sh does that. A
-timer whose driver is not loaded yet is reported as not found; Apply loads it.
+timer whose driver is not loaded yet is reported as not found; Apply loads it. With both drivers
+loaded and none attached there is none they know on this host, and the page says that instead.
 
 Where os-xgs-npu is installed, also its setting When the fast path stops (xgs.general.fastpath_restart
 in XGS: Settings) - what its fastpath.py does when the coprocessor's fast path stops answering its
@@ -142,12 +143,23 @@ def timeout_of(pid):
     return int(found.group(1)) if found else None
 
 
+def loaded(driver):
+    """Whether a timer's driver is in the kernel, by the name it has there: isa, the bus it looks on, before
+    its own."""
+    try:
+        return subprocess.run(['/sbin/kldstat', '-q', '-m', 'isa/' + driver], timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def timer():
+    """The timer that attached. "looked": none did with both drivers loaded, which is how watchdog.sh leaves
+    a host without a timer they know, at every boot with the setting on - Apply would find none either."""
     for driver in DRIVERS:
         desc = run(['/sbin/sysctl', '-n', 'dev.%s.0.%%desc' % driver])
         if desc:
-            return {'driver': driver, 'desc': desc}
-    return {'driver': None, 'desc': None}
+            return {'driver': driver, 'desc': desc, 'looked': False}
+    return {'driver': None, 'desc': None, 'looked': all(loaded(driver) for driver in DRIVERS)}
 
 
 def reset():

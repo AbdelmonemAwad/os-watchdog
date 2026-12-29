@@ -14,11 +14,11 @@ tools/selfcheck/generate.py from selfcheck.json (os-xgs-npu's docs/selfcheck.md)
 
     selfcheck.py [--after boot|update|install|recheck] [--wait] [--status]
 
-THE PART. "arm": watchdog.sh's arming of the chipset's timer with watchdogd. The timer is disarmed only when
-watchdogd is asked to stop, which the plugin's stop hook does - and OPNsense runs the stop hooks from its halt,
-reboot and shutdown scripts. Where it no longer did, a host asked to power off could be reset by its own timer
-two minutes later, and come back up: where watchdogd is killed before it has disarmed it. Off, watchdog.sh arms
-nothing and stops the watchdogd it started.
+THE PART. "arm": watchdog.sh's arming of the chipset's timer with watchdogd. The plugin's stop hook disarms it at
+a shutdown, and writes the line by which the next boot tells an orderly shutdown from a reset - and OPNsense runs
+the stop hooks from its halt, reboot and shutdown scripts. Where it no longer did, FreeBSD alone would disarm the
+timer on the way down, as 15.1 does (watchdog.sh says how). The plugin does not build on that: it arms nothing
+then. Off, watchdog.sh arms nothing and stops the watchdogd it started.
 
 ITS CHECKS, beside the common one (opnsense-arm):
   stop-hooks   /usr/local/etc/rc.halt, rc.reboot and rc.shutdown still run /usr/local/etc/rc.syshook stop - the
@@ -119,15 +119,17 @@ def in_use():
     return {'arm': (said or '1').strip() == '1'}
 
 
-def not_started(ran):
-    """watchdog.sh exits with 0 whatever it did and says it: '' but where watchdogd did not start."""
-    return next((line for line in (ran.stdout or '').splitlines() if 'did not start' in line), core.ended(ran))
+def not_done(ran):
+    """watchdog.sh exits with 0 whatever it did and says it: '' but where watchdogd did not start, or has not
+    ended."""
+    return next((line for line in (ran.stdout or '').splitlines() if 'did not start' in line or 'has not ended' in line),
+                core.ended(ran))
 
 
 def switch(part, now_off):
     """watchdog.sh stop where switched off, start where back on - which reads the record."""
     if part == 'arm':
-        core.step(['/bin/sh', SCRIPT, 'stop' if now_off else 'start'], timeout=60, undone=not_started)
+        core.step(['/bin/sh', SCRIPT, 'stop' if now_off else 'start'], timeout=60, undone=not_done)
 
 
 def residue(part):

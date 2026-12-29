@@ -160,9 +160,11 @@
                 sub = on ? "{{ lang._('on in the settings') }}" : "{{ lang._('off in the settings') }}";
             }
             $cards.append(card(cls, 'fa-heartbeat', "{{ lang._('Hardware watchdog') }}", state, sub));
+            /* no timer with both drivers loaded already: Apply would find none either */
             $cards.append(card(data.timer.desc ? 'ok' : '', 'fa-microchip', "{{ lang._('Timer') }}",
                 data.timer.desc ? data.timer.driver : "{{ lang._('not found') }}",
-                data.timer.desc || "{{ lang._('Apply loads its driver') }}"));
+                data.timer.desc || (data.timer.looked ? "{{ lang._('Not available on this host.') }}" :
+                                                        "{{ lang._('Apply loads its driver') }}")));
             /* Where no record is read - neither an AMD processor of family 17h or later nor an Intel
                one where ichwd speaks (status.py's reset_supported), or a virtual machine - the restart
                is "not available" rather than "not recorded", and a record kept there by an older

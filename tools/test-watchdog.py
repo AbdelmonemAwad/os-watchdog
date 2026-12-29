@@ -15,10 +15,12 @@
     whether it read the register itself (a file stands in for it) or took os-xgs-npu's record;
   * status.py - os-xgs-npu's coprocessor watchdog (xgs.general.fastpath_restart) as the page shows
     it: null without os-xgs-npu, its default 1 where the configuration has none, each choice as set,
-    0 for a value that is not one, and the page's line for each;
+    0 for a value that is not one, and the page's line for each; and the timer: none until both drivers are
+    loaded is one Apply may still find, and after that none this host has;
   * on by default: Watchdog.xml's defaults, and a config.xml with no Watchdog section (or none at
     all) taken as on by status.py and by watchdog.sh, whose "status" alone runs here (it reads and
-    never arms); off only where the section says 0;
+    never arms); off only where the section says 0, and watchdog.sh says that of a config.xml being
+    saved too: one without its end is waited for;
   * on Intel, reset_reason.py's record of what ichwd said as it attached, against kernel messages as
     OPNsense 26.7 printed them in qemu: this boot's only, after the last boot tag; true with its line
     where ichwd attached in the boot before, false where it attached without it, null where it did not
@@ -38,6 +40,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -480,7 +484,7 @@ with open(DMESG, 'w', encoding='utf-8') as handle:
     handle.write(ZEN)
 check('family 17h: older_amd is none, the register is read', rr.older_amd(), None)
 
-# ---------------------------------------------------------------- 2. the coprocessor's watchdog (svc-5-08)
+# ---------------------------------------------------------------- 2. the coprocessor's watchdog
 
 CONF = os.path.join(TOP, 'config.xml')
 XGS = os.path.join(TOP, 'xgs-scripts')
@@ -560,7 +564,29 @@ check('the page names the setting as XGS: Settings does, and not a "coprocessor 
 check('the page says when this host has no heartbeat for the setting',
       "data.fastpath_heartbeat === false" in volt and 'no fast-path heartbeat' in volt, True)
 
-# ---------------------------------------------------------------- 3. on by default (svc-5-08)
+# the timer: none attached is "Apply loads its driver" until both drivers are loaded, and after that none this host has
+real_run, real_loaded = st.run, st.loaded
+for name, attached, present, want in (
+        ('the AMD FCH\'s attached', 'amdsbwd', ('amdsbwd',), ('amdsbwd', False)),
+        ('an Intel one attached, both drivers loaded', 'ichwd', ('amdsbwd', 'ichwd'), ('ichwd', False)),
+        ('none, and no driver loaded yet', None, (), (None, False)),
+        ('none, one driver loaded', None, ('amdsbwd',), (None, False)),
+        ('none, with both drivers loaded', None, ('amdsbwd', 'ichwd'), (None, True))):
+    st.run = lambda args: 'a timer' if attached and args[-1] == 'dev.%s.0.%%desc' % attached else ''
+    st.loaded = lambda driver: driver in present
+    found = st.timer()
+    check('status.py, the timer: %s' % name, (found['driver'], found['looked']), want)
+st.run, st.loaded = real_run, real_loaded
+asked, real_call = [], subprocess.run
+subprocess.run = lambda args, **_: asked.append(args) or subprocess.CompletedProcess(args, 0 if args[-1] == 'isa/ichwd' else 1)
+check('status.py asks the kernel for a driver by its name there', (st.loaded('ichwd'), st.loaded('amdsbwd'), asked[0]),
+      (True, False, ['/sbin/kldstat', '-q', '-m', 'isa/ichwd']))
+subprocess.run = real_call
+check('the page says that this host has no timer only then, and not that Apply loads its driver',
+      '(data.timer.looked ? "{{ lang._(\'Not available on this host.\') }}" : "{{ lang._(\'Apply loads its driver\') }}")'
+      in ' '.join(volt.split()), True)
+
+# ---------------------------------------------------------------- 3. on by default
 # A config.xml with no Watchdog section - a box that never saved the page - arms the timer: the
 # model's default, and the decision of both scripts that read config.xml by element name. Only
 # watchdog.sh's "status" runs here, which reads and never arms.
@@ -572,6 +598,19 @@ check('Watchdog.xml: timeout defaults to 128', model.findtext('items/general/tim
 
 SH = shutil.which('sh')
 WATCHDOG_SH = os.path.join(SCRIPTS, 'watchdog.sh')
+
+
+def saving(path, text, each=0.3):
+    """A save of config.xml as OPNsense makes it: emptied, a part of the text a moment later, all of it at last."""
+    def write():
+        for part in (text[:len(text) // 2], text):
+            time.sleep(each)
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write(part)
+    open(path, 'w', encoding='utf-8').close()
+    thread = threading.Thread(target=write)
+    thread.start()
+    return thread
 
 
 def sh_status():
@@ -597,10 +636,28 @@ for name, xgs, ours, armed in (
     if not held:
         check('watchdog.sh, %s: %s' % (name, 'on' if armed else 'off'), sh_status(),
               'not armed (on in the settings)' if armed else 'not armed (off in the settings)')
+# A save of config.xml: OPNsense empties it, builds the new text and then writes it. The settings are waited for;
+# a file that stays without its end is taken as it stands after five seconds, one that is not there at once.
+if not held:
+    OFF = '<general><enabled>0</enabled><timeout>128</timeout></general>'
+    config(None, OFF)
+    with open(CONF, encoding='utf-8') as handle:
+        whole = handle.read()
+    save = saving(CONF, whole)
+    check('watchdog.sh, off in a config.xml being saved: waited for, off', sh_status(), 'not armed (off in the settings)')
+    save.join()
+    with open(CONF, 'w', encoding='utf-8') as handle:
+        handle.write(whole[:whole.index('</OPNsense>')])
+    began = time.monotonic()
+    check('watchdog.sh, off in a config.xml that stays without its end: off, as it stands there',
+          sh_status(), 'not armed (off in the settings)')
+    check('... after about five seconds', 4 < time.monotonic() - began < 20, True)
 os.remove(CONF)
 check('status.py, no config.xml at all: on', st.setting('enabled', '1') == '1', True)
 if not held:
+    began = time.monotonic()
     check('watchdog.sh, no config.xml at all: on', sh_status(), 'not armed (on in the settings)')
+    check('... at once', time.monotonic() - began < 4, True)
 config('<watchdog>1</watchdog>')
 check('status.py, no Watchdog section: timeout 128', int(st.setting('timeout', '128')), 128)
 

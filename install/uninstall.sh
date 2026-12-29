@@ -14,7 +14,7 @@
 # /var/db/os-watchdog, so a later reinstall picks up where it left off.
 
 # Disarmed first, while the script that knows how is still here: a timer left armed with nothing to
-# stop it at shutdown would reset the machine after somebody asked it to power off.
+# disarm it would stay so until the next restart, and its watchdogd with it.
 if [ -f /usr/local/opnsense/scripts/watchdog/watchdog.sh ]; then
     /bin/sh /usr/local/opnsense/scripts/watchdog/watchdog.sh stop || true
 fi
@@ -28,6 +28,14 @@ rm -f /usr/local/etc/rc.syshook.d/start/50-watchdog-selfcheck \
     /usr/local/etc/rc.syshook.d/update/50-watchdog-selfcheck \
     /usr/local/etc/cron.d/watchdog-selfcheck \
     /usr/local/opnsense/mvc/app/library/OPNsense/System/Status/WatchdogSelfCheckStatus.php
+# pkg keeps a file it finds in the place of one of its own as <name>.pkgsave, and cron and OPNsense's hooks run
+# whatever lies in their folders: such a copy of a file of the plugin's is taken away.
+rm -f /usr/local/etc/cron.d/watchdog-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/07-watchdog-reset-reason.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/10-watchdog.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/50-watchdog-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/stop/24-watchdog.pkgsave \
+    /usr/local/etc/rc.syshook.d/update/50-watchdog-selfcheck.pkgsave
 # selfcheck: end
 # its record too, so that a later install looks for itself and holds nothing off from before
 rm -f /var/db/os-watchdog/selfcheck.json /var/db/os-watchdog/selfcheck.lock

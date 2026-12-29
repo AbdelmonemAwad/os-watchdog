@@ -17,6 +17,14 @@
 # record that says so. The bracket keeps the pattern from matching a shell that carries this text.
 /bin/pkill -f '/usr/local/opnsense/scripts/[w]atchdog/selfcheck' 2> /dev/null || true
 
+# A release installed over this package brought files pkg does not know of, a hook or a line in cron among
+# them. install/copy-files.sh keeps the list of what it laid down: what pkg left of it goes too.
+if [ -f /usr/local/share/os-watchdog/files ]; then
+	while IFS= read -r FILE; do
+		rm -f "/usr/local/${FILE}" "/usr/local/${FILE}.pkgsave"
+	done < /usr/local/share/os-watchdog/files
+fi
+
 if [ -x /usr/local/opnsense/scripts/firmware/register.php ]; then
 	/usr/local/opnsense/scripts/firmware/register.php remove os-watchdog > /dev/null 2>&1 || true
 fi
@@ -39,8 +47,8 @@ rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /tmp/opnsense_menu_cache.xml
 
 # What pkg never knew of, so never removes (2026-10-29): /usr/local/share/os-watchdog, where the
 # self-update keeps what it installed and its output - a package install that took a self-update ran
-# install/install.sh outside pkg - and the compiled Python that install.sh's syntax check and
-# status.py's import leave beside the scripts. Without it the scripts' directory is empty, and goes
+# install/install.sh outside pkg - and the compiled Python that status.py's import leaves beside the
+# scripts, as install.sh's syntax check did. Without it the scripts' directory is empty, and goes
 # too. Only this plugin's own paths.
 rm -rf /usr/local/share/os-watchdog /usr/local/opnsense/scripts/watchdog/__pycache__
 rmdir /usr/local/opnsense/scripts/watchdog/i18n/ui /usr/local/opnsense/scripts/watchdog/i18n \
