@@ -10,6 +10,10 @@ only shows it.
 Plugin Changelog
 ================
 
+1.0.7
+
+* A watchdogd that has not ended is no longer called disarmed
+
 1.0.6
 
 * A self-check at boot, after every update of OPNsense or of the plugin,
