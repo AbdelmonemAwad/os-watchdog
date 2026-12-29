@@ -12,7 +12,27 @@ Plugin Changelog
 
 1.0.7
 
-* A watchdogd that has not ended is no longer called disarmed
+* Stopping waits five seconds for watchdogd to end. One that had not
+  ended by then was called disarmed, though the timer was still armed,
+  and the page took it for somebody else's from then on. It is said to
+  hold the timer still now, a restart starts nothing beside it, and the
+  self-check tries again
+* On a host whose timer neither driver knows the page went on saying
+  that Apply loads its driver. It says that there is no such timer on
+  this host
+* The help of Timeout says that an Intel timer resets the host when it
+  has run out a second time, after about twice the time chosen
+* The scripts say what stops the timer at a shutdown: FreeBSD does it
+  itself. They said that a host asked to power off would be reset
+  without the plugin's stop hook. The hook stays and does what it did
+* An install or an update that stops in the middle leaves the version
+  before in place and running: each file is laid down whole, by a
+  rename. The package's removal takes what a later release brought too
+* A configuration OPNsense is just saving is waited for, five seconds at
+  most: the timer was armed at a start or an install though it is off in
+  the settings
+* The self-check looks again where its own record is damaged, and says
+  so where the disk is full
 
 1.0.6
 
