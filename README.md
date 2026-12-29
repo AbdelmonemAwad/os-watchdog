@@ -125,9 +125,11 @@ Arms the hardware watchdog of the host, so a host that stops running is reset by
   and the page's last restart is not available unless a record kept says what ichwd said. Nothing is
   read from the hardware for it, and nothing in a virtual machine (since 2026-11-17);
 - **System: Hardware Watchdog** (XGS: Hardware Watchdog when os-xgs-npu is installed): whether the
-  timer is armed and by whom, the timer, the last restart with each bit it set - on Intel, what ichwd
-  said, its line as the value read - and two settings - on or off, and the timeout (64, 128 or 256
-  seconds). The last restart is called the hardware watchdog only where the record's `watchdog` field
+  timer is armed and by whom, the timer - or that this host has none the two drivers know - the last
+  restart with each bit it set - on Intel, what ichwd said, its line as the value read - and two
+  settings - on or off, and the timeout (64, 128 or 256 seconds: the AMD FCH's timer resets the host
+  once it has run out, an Intel one when it has run out a second time, so after about twice as long).
+  The last restart is called the hardware watchdog only where the record's `watchdog` field
   is true; a watchdog bit or timeout the record cannot tie to this restart (the field null) is shown
   as "maybe an earlier watchdog reset", and ichwd attached without a timeout as "no watchdog timeout
   seen" - firmware may clear that status, so it is not proof of another cause. A software reset (bits
@@ -256,8 +258,8 @@ version 21), 2026-11-06, OPNsense 26.7 with os-xgs-npu installed: the release br
   the timer held by os-xgs-npu after each, and no line of either plugin in the system log.
 
 Not run for 1.0.2: a hang in the kernel itself during a stop hook (the paused watchdogd stands in for
-one); a halt or power-off (`shutdown -h`, `-p`), which was run for 1.0.0 only; a host with neither
-os-xgs-npu nor an XGS board.
+one); a halt or power-off (`shutdown -h`, `-p`), which was run for 1.0.0, and again on 2026-12-29, below; a
+host with neither os-xgs-npu nor an XGS board.
 
 The reset reason on Intel (2026-11-17) is held by `tools/test-watchdog.py`, which the checks run,
 against kernel messages as OPNsense 26.7 printed them in qemu on 2026-10-29 - ichwd's attach, its
@@ -271,6 +273,19 @@ ordinary reboot with `"watchdog": false` on each; the status armed, held by os-x
 box rebooted with the new start hooks and its links back. Not tried on an Intel host - none in the lab;
 `tools/test-watchdog.py` holds that path, 128 checks then
 ([1.0.4's notes](https://github.com/AbdelmonemAwad/os-watchdog/releases/tag/v1.0.4)).
+
+On the XGS 136 (vendor version 21), OPNsense 26.7.11, on 2026-12-29, with os-xgs-npu's watchdog script set
+aside so that this plugin held the timer at 128 s, 1.0.6 first and then this code:
+
+- **A watchdogd that does not end.** It was paused for 40 seconds (`kill -STOP`), and `watchdog.sh stop` run
+  meanwhile. 1.0.6 said "disarmed" and removed the pid file, and then its page and a restart took that
+  watchdogd for another's. This code says that it has not ended and that the timer is still armed, the page
+  goes on calling it this plugin's, and a restart starts nothing beside it. Once it went on it ended, with
+  either.
+- **A halt without the stop hook.** `shutdown -h now` with the hook doing nothing: the host stayed halted for
+  five minutes, more than two runs of the timer, until a key on its console restarted it. It did so too with
+  watchdogd killed right before (`kill -9`), when the timer was still armed as the shutdown began and only its
+  own driver could stop it.
 
 The boot's name, the orderly shutdown and the processors before family 17h are held by
 `tools/test-watchdog.py`: a second read in one boot after the clock is stepped an hour back or on
@@ -296,9 +311,10 @@ It is not in the OPNsense plugin repository, so there is no `pkg install os-watc
 sh install/install.sh
 ```
 
-It copies `src/` onto `/usr/local`, checks the PHP with `php -l` and the Python with `py_compile`,
-puts the page in the menu (`place-menu.sh`: XGS with os-xgs-npu, System without) and records the
-commit for the self-update. Safe to run again: the settings in config.xml are kept.
+It checks the PHP with `php -l` and the Python with `py_compile` before anything is copied, copies
+`src/` onto `/usr/local`, puts the page in the menu (`place-menu.sh`: XGS with os-xgs-npu, System
+without) and records the commit for the self-update. Safe to run again: the settings in config.xml
+are kept, and where the disk has no room for the new files, the ones before stay as they were.
 `sh install/uninstall.sh` disarms the timer first, then removes the files; the settings stay in
 config.xml.
 
@@ -349,6 +365,8 @@ firewall when it is released, not before.
 Tested by `tools/test-self-update.py`, which the checks run - releases made and signed in the test with
 throwaway keys: what is taken and refused, and what an update installs - and on an XGS 3300 through the
 *Plugins* tab, with seven other plugins: [the plugins' signed releases, measured](https://github.com/AbdelmonemAwad/os-xgs-npu/blob/main/docs/measurements/signed-plugin-releases-2026-11-07.md).
+How a release is laid down is tested by `tools/test-copy-files.py`: each file whole, by a rename, and none of
+them where the disk has no room for all; and what the package's removal takes of a release installed over it.
 
 ## Where it fits
 
@@ -369,14 +387,15 @@ keeps or leaves as its owner chose.
 
 | Part | Switched off | What it looks at |
 |---|---|---|
-| Watchdog arming | The timer is not armed, and watchdogd is stopped where this plugin started it: a host that stops is no longer reset by its own hardware, and a host halted is never reset after it. | OPNsense's halt, reboot and shutdown still running the stop hooks, this plugin's own among them there and executable - it disarms the timer before the host goes down - and, where the plugin's own does not run, watchdogd still there with the options it is started with. |
+| Watchdog arming | The timer is not armed, and watchdogd is stopped where this plugin started it: a host that stops is no longer reset by its own hardware. | OPNsense's halt, reboot and shutdown still running the stop hooks, this plugin's own among them there and executable - it disarms the timer before the host goes down - and, where the plugin's own does not run, watchdogd still there with the options it is started with. |
 
 What cannot be looked at for a while - a library of PHP's or Python's left out in the middle of an
 update, the firewall short of memory or room - is no failure: every part stays as it is, on or off,
 a line in the system log says so, and the next hour looks again. What still fails after three hours of that,
 with the library still left out, has failed.
 
-The self-checks of all the plugins installed look one after another, never all at once. The record of the
+The self-checks of all the plugins installed look one after another, so that they do not load the firewall
+together; one that has waited half an hour for its turn looks all the same. The record of the
 last one is `/var/db/os-watchdog/selfcheck.json`. It cannot see what no file and no command shows: how OPNsense
 behaves with real traffic.
 

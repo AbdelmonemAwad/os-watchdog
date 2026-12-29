@@ -23,10 +23,13 @@
 # running, a host that stops for longer than the timeout is reset by the hardware.
 #
 # HOW. watchdogd(8) pats the timer every second and asks for TIMEOUT seconds each time. It is started
-# from the boot's start hook and stopped at shutdown, because watchdogd disarms the timer only when it
-# is asked to stop: a timer left armed through a halt would reset the machine a couple of minutes after
-# somebody asked it to power off. Stopped by stop/24-watchdog, after the slow stop hooks - until
-# 2026-11-06 first thing, by 04-watchdog, which left a host that stopped in them unwatched.
+# from the boot's start hook, and disarms the timer when it is asked to stop: at a shutdown by
+# stop/24-watchdog, after the slow stop hooks - until 2026-11-06 first thing, by 04-watchdog, which
+# left a host that stopped in them unwatched. A host asked to power off stays off without that hook
+# too: every process is sent SIGTERM before the host goes down, watchdogd among them, and the timer's
+# driver stops the timer as the kernel shuts its devices down (reboot(8), init(8), amdsbwd(4) and
+# ichwd(4) in FreeBSD 15.1). What leaves a timer running is a watchdogd killed outright while the host
+# goes on: nobody pats it then, and it resets the host.
 #
 # ONE WATCHDOG AT A TIME. os-xgs-npu has armed the timer itself since 2026-10-17
 # (scripts/xgs/watchdog.sh, its setting in XGS: Settings). While that script is installed this one
@@ -47,8 +50,28 @@ CONF=${WATCHDOG_CONF:-/conf/config.xml}
 # The plugin's settings, by element name, out of its section of config.xml; the model's defaults when
 # the page was never saved - so a config.xml with no Watchdog section at all arms the timer (on by
 # default, as Watchdog.xml's <Default>; tools/test-watchdog.py holds both to it).
+#
+# OPNsense saves config.xml in place: Config::save() empties it, builds the new text and then writes it. A
+# file read in between has no section, which would arm a timer that is switched off in the settings. So the
+# file is read in one pass, and read again for five seconds at most while it has no end; one that is not
+# there is not waited for.
+section() {
+	n=0
+	while :; do
+		s=$(/usr/bin/awk '/<Watchdog[ >]/ { ours = 1 }
+		    ours { print }
+		    /<\/Watchdog>/ { ours = 0 }
+		    /<\/opnsense>/ { whole = 1 }
+		    END { exit !whole }' "${CONF}" 2>/dev/null) && break
+		[ -e "${CONF}" ] && [ ${n} -lt 50 ] || break
+		sleep 0.1
+		n=$((n + 1))
+	done
+	echo "${s}"
+}
+
 setting() {
-	/usr/bin/sed -n "/<Watchdog[ >]/,/<\/Watchdog>/s:.*<$1>\([0-9]*\)</$1>.*:\1:p" "${CONF}" 2>/dev/null | /usr/bin/head -1
+	section | /usr/bin/sed -n "s:.*<$1>\([0-9]*\)</$1>.*:\1:p" | /usr/bin/head -1
 }
 
 wanted() {
@@ -115,6 +138,9 @@ held_off() {
 	    "$(dirname "$0")" 2>/dev/null
 }
 
+# Ask watchdogd to stop, and wait for it to end, 5 seconds at most. One that has not ended by then still
+# holds the timer: its pid file stays, or it would be taken for somebody else's watchdogd, and nothing
+# says "disarmed". It is not killed outright, which would leave the timer running with nobody to pat it.
 stop() {
 	if running; then
 		PID=$(/bin/cat "${PIDFILE}")
@@ -124,6 +150,10 @@ stop() {
 			sleep 0.1
 			n=$((n + 1))
 		done
+		if /bin/kill -0 "${PID}" 2>/dev/null; then
+			say "watchdogd ${PID} was asked to stop and has not ended after 5 seconds; the timer is still armed"
+			return
+		fi
 		/bin/rm -f "${PIDFILE}"
 		say "disarmed"
 	else
@@ -175,7 +205,8 @@ stop)
 	;;
 restart)
 	stop
-	start
+	# one that has been asked to stop and has not ended yet is not "armed already"; stop() has said it
+	running || start
 	;;
 status)
 	OTHER=$(held_elsewhere)

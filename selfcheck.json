@@ -10,7 +10,7 @@
   "arm": {
    "name": "the arming of the watchdog",
    "label": "Watchdog arming",
-   "off": "The timer is not armed, and watchdogd is stopped where this plugin started it: a host that stops is no longer reset by its own hardware, and a host halted is never reset after it.",
+   "off": "The timer is not armed, and watchdogd is stopped where this plugin started it: a host that stops is no longer reset by its own hardware.",
    "looks": "OPNsense's halt, reboot and shutdown still running the stop hooks, this plugin's own among them there and executable - it disarms the timer before the host goes down - and, where the plugin's own does not run, watchdogd still there with the options it is started with."
   }
  },

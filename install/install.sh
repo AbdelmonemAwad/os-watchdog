@@ -17,12 +17,22 @@
 set -e
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 
-# plugin files: src/ maps to /usr/local
-# The public keys a release must be signed with for self-update.py to install it (its
-# SIGNED RELEASES) are the set this tree holds and no other: the installed ones go first,
-# so a key the tree dropped goes with this install.
-rm -rf /usr/local/opnsense/scripts/watchdog/release-keys
-cp -R "${HERE}/src/" /usr/local/
+# Syntax first, on the tree about to be copied, so nothing with an error is ever copied. The Python is
+# compiled into a directory of its own, removed after, not beside the tree's files.
+for f in $(find "${HERE}/src" -name '*.php' -o -name '*.inc'); do
+    php -l "$f" > /dev/null
+done
+PYC=$(mktemp -d -t os-watchdog-check)
+trap 'rm -rf "${PYC}"' EXIT
+for f in $(find "${HERE}/src" -name '*.py'); do
+    PYTHONPYCACHEPREFIX="${PYC}" python3 -m py_compile "$f"
+done
+rm -rf "${PYC}"
+trap - EXIT
+
+# plugin files: src/ maps to /usr/local. copy-files.sh lays each of them down whole or not at all, and
+# leaves the release keys this tree holds and no other.
+sh "${HERE}/install/copy-files.sh" "${HERE}/src" /usr/local/ os-watchdog
 chmod 644 /usr/local/opnsense/scripts/watchdog/release-keys/*.pub
 find /usr/local/opnsense/scripts/watchdog -type f -name '*.py' -exec chmod 755 {} +
 chmod 755 /usr/local/opnsense/scripts/watchdog/watchdog.sh /usr/local/opnsense/scripts/watchdog/place-menu.sh
@@ -34,14 +44,6 @@ chmod 755 /usr/local/etc/rc.syshook.d/start/07-watchdog-reset-reason \
 rm -f /usr/local/etc/rc.syshook.d/stop/04-watchdog
 chmod 644 /usr/local/opnsense/service/conf/actions.d/actions_watchdog.conf
 
-# syntax check before anything is reloaded
-for f in $(find "${HERE}/src" -name '*.php'); do
-    php -l "$f" > /dev/null
-done
-for f in /usr/local/opnsense/scripts/watchdog/*.py; do
-    python3 -m py_compile "$f"
-done
-
 # The page's place in the menu: the XGS section where os-xgs-npu is installed, System where it is
 # not. place-menu.sh writes the menu file and says which it chose: "xgs" or "own".
 WHERE=$(/usr/local/opnsense/scripts/watchdog/place-menu.sh)
@@ -50,7 +52,9 @@ WHERE=$(/usr/local/opnsense/scripts/watchdog/place-menu.sh)
 install -d -o root -g wheel -m 0750 /var/db/os-watchdog
 
 # reload configd actions, menu and ACL caches
-service configd restart > /dev/null
+# configd is asked again where another plugin's install was starting it at that moment, which its rc
+# script answers with an error
+service configd restart > /dev/null || { sleep 2; service configd restart > /dev/null; }
 # PHP keeps them in its own temporary directory on 26.7 (/var/lib/php/tmp); /tmp is where they were
 rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cache.json \
     /tmp/opnsense_menu_cache.xml /tmp/opnsense_acl_cache.json
@@ -63,6 +67,14 @@ rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cac
 chmod 755 /usr/local/opnsense/scripts/watchdog/selfcheck.py /usr/local/opnsense/scripts/watchdog/selfcheck_probe.php \
     /usr/local/etc/rc.syshook.d/start/50-watchdog-selfcheck \
     /usr/local/etc/rc.syshook.d/update/50-watchdog-selfcheck
+# pkg keeps a file it finds in the place of one of its own as <name>.pkgsave, and cron and OPNsense's hooks run
+# whatever lies in their folders: such a copy of a file of the plugin's is taken away.
+rm -f /usr/local/etc/cron.d/watchdog-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/07-watchdog-reset-reason.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/10-watchdog.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/50-watchdog-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/stop/24-watchdog.pkgsave \
+    /usr/local/etc/rc.syshook.d/update/50-watchdog-selfcheck.pkgsave
 /usr/sbin/daemon -f /usr/local/opnsense/scripts/watchdog/selfcheck.py --after install --wait > /dev/null 2>&1 || true
 # selfcheck: end
 

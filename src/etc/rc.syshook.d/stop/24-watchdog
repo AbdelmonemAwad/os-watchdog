@@ -10,9 +10,11 @@
 # licence text, as the licence's first condition requires. Removing, shortening or rewording these
 # lines, or presenting such a work without them, infringes the author's copyright.
 #
-# Disarm the host's hardware watchdog at shutdown: watchdogd disarms the timer only when asked to
-# stop, and one left armed through a halt would reset the machine after somebody asked it to power
-# off - scripts/watchdog/watchdog.sh.
+# Disarm the host's hardware watchdog at shutdown: watchdogd disarms the timer when it is asked to
+# stop - scripts/watchdog/watchdog.sh. Without this hook a host asked to power off stays off all the
+# same: FreeBSD sends every process SIGTERM before it goes down, and the timer's driver stops the timer
+# as the kernel does (15.1). Here it is done while the log still takes a line of it, and before the
+# line below says that this boot ended in order.
 #
 # After the slow stop hooks, not before them. On an XGS appliance the reboot that brings a new kernel
 # rebuilds the coprocessor's driver for it - os-xgs-npu's 20-octep and os-kernelfollow's

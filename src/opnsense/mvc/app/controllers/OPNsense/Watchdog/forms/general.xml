@@ -20,6 +20,6 @@
         <id>watchdog.general.timeout</id>
         <label>Timeout (seconds)</label>
         <type>dropdown</type>
-        <help>How long the host may stop before the timer resets it. watchdogd asks for this at every pat, once a second; 128 is what has run on the Sophos XGS 136 and 3300.</help>
+        <help>How long the host may stop before the timer resets it. watchdogd asks for this at every pat, once a second; 128 is what has run on the Sophos XGS 136 and 3300. On an Intel timer it takes about twice as long: that one resets the host when it has run out a second time.</help>
     </field>
 </form>
