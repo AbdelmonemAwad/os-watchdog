@@ -58,6 +58,9 @@ PROJECT_PIDFILE = os.environ.get('WATCHDOG_PROJECT_PIDFILE', '/var/run/xgs-watch
 CONF = os.environ.get('WATCHDOG_CONF', '/conf/config.xml')
 KEPT = os.environ.get('WATCHDOG_KEPT', '/var/db/os-watchdog/reset-reason.json')
 DRIVERS = ('amdsbwd', 'ichwd')
+# What os-xgs-npu's watchdogd is started with since its #1547, and the setting's time that is: the timer's driver
+# makes the same 131 s of both, and the kernel asks for the longer one to write down what a host that stops was doing.
+ASKED = {136: 128}
 
 
 def run(args):
@@ -209,11 +212,14 @@ def main():
         held_by, pid = 'another watchdogd', stray[0]
     else:
         held_by, pid = None, None
+    seconds = timeout_of(pid) if pid else None
+    if held_by == 'os-xgs-npu':
+        seconds = ASKED.get(seconds, seconds)
     print(json.dumps({
         'armed': bool(pid),
         'held_by': held_by,
         'pid': pid,
-        'timeout': timeout_of(pid) if pid else None,
+        'timeout': seconds,
         'timer': found,
         'enabled': setting('enabled', '1') == '1',
         'configured_timeout': int(setting('timeout', '128')),

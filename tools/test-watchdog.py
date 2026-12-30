@@ -32,7 +32,9 @@
 POSIX only (os.pread, as on the firewall): run it on Linux or FreeBSD, or under WSL.
 
     python3 tools/test-watchdog.py"""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -660,6 +662,28 @@ if not held:
     check('... at once', time.monotonic() - began < 4, True)
 config('<watchdog>1</watchdog>')
 check('status.py, no Watchdog section: timeout 128', int(st.setting('timeout', '128')), 128)
+
+
+def time_shown(project, asked):
+    """The time status.py shows for a watchdogd started with -t <asked>: os-xgs-npu's, or this plugin's own."""
+    kept = st.alive, st.run, st.PROJECT
+    st.alive = lambda pidfile: 42 if pidfile == (st.PROJECT_PIDFILE if project else st.PIDFILE) else None
+    st.run = lambda args: '/usr/sbin/watchdogd -t %d -s 1' % asked if args[0] == '/bin/ps' else ''
+    st.PROJECT = __file__ if project else __file__ + '.none'
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(said):
+            st.main()
+    finally:
+        st.alive, st.run, st.PROJECT = kept
+    answer = json.loads(said.getvalue())
+    return answer['held_by'], answer['timeout']
+
+
+# os-xgs-npu asks for 136 s where its setting is 128, since its #1547: the page says the setting's time.
+check('status.py, os-xgs-npu asks for 136 s: 128, as its setting has it', time_shown(True, 136), ('os-xgs-npu', 128))
+check('status.py, an os-xgs-npu from before: 128', time_shown(True, 128), ('os-xgs-npu', 128))
+check('status.py, this plugin\'s own watchdogd: the time it was started with', time_shown(False, 136), ('this plugin', 136))
 
 # ---------------------------------------------------------------- 4. Intel: what ichwd said (fix-13, d6 a)
 # Kernel messages as dmesg(8) printed them on OPNsense 26.7 in qemu - its q35 board's ICH9 TCO timer -
