@@ -10,6 +10,11 @@ only shows it.
 Plugin Changelog
 ================
 
+1.0.8
+
+* With os-xgs-npu's newer watchdog the page still says the time of the
+  setting
+
 1.0.7
 
 * Stopping waits five seconds for watchdogd to end. One that had not
