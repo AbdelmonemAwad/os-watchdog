@@ -10,6 +10,14 @@ only shows it.
 Plugin Changelog
 ================
 
+1.0.8
+
+* os-xgs-npu starts its watchdog with 136 seconds instead of 128 from
+  its release 1.0.0-beta.1 on, so that an appliance that stops can write
+  down what it was doing. The timer's driver makes the same 131 seconds
+  of both. The page still says 128, the time of the setting, and does
+  not call the two different
+
 1.0.7
 
 * Stopping waits five seconds for watchdogd to end. One that had not
