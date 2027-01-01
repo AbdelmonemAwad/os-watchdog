@@ -1099,24 +1099,69 @@ check('stop/24: reset_reason.py shutdown after watchdog.sh stop',
 for installer in (('install', 'install.sh'), ('pkg', 'post-install.sh')):
     with open(os.path.join(ROOT, *installer), encoding='utf-8') as handle:
         text = handle.read()
+    check('%s: reset_reason.py boot where kept says that no record of this boot is there' % '/'.join(installer),
+          bool(re.search(r'\n/usr/local/opnsense/scripts/watchdog/reset_reason\.py kept[^\n|]*\|\|\n\s+/usr/local/opnsense/'
+                         r'scripts/watchdog/reset_reason\.py boot', text)), True)
+    check('%s: no record is taken for this boot\'s because it is there' % '/'.join(installer),
+          re.findall(r'-[ef] /var/db/os-watchdog/reset-reason\.json', text), [])
     check('%s: reset_reason.py mark at every install, after boot and before watchdog.sh start' % '/'.join(installer),
           0 <= text.find('reset_reason.py boot') < text.find('reset_reason.py mark')
           < text.find('watchdog.sh start'), True)
 
 # ichwd's word is read after watchdog.sh loads the driver: by the start hook 10 at every boot, and by
-# both installers where no record is kept yet, as they read the chipset's
+# both installers where none of this boot is kept, as they read the chipset's
 HOOK10 = os.path.join(ROOT, 'src', 'etc', 'rc.syshook.d', 'start', '10-watchdog')
 with open(HOOK10, encoding='utf-8') as handle:
     hook = handle.read()
 check('start/10: reset_reason.py ichwd after watchdog.sh start',
       0 <= hook.find('/bin/sh "${SCRIPT}" start') < hook.find('"${R}" ichwd') and
       'R=/usr/local/opnsense/scripts/watchdog/reset_reason.py' in hook, True)
-AFTER_START = re.compile(r'watchdog\.sh start[^\n]*\n(?:#[^\n]*\n)*\[ -e /var/db/os-watchdog/reset-reason\.json \] \|\|\n'
-                         r'\s+/usr/local/opnsense/scripts/watchdog/reset_reason\.py ichwd')
+AFTER_START = re.compile(r'watchdog\.sh start[^\n]*\n(?:#[^\n]*\n)*/usr/local/opnsense/scripts/watchdog/reset_reason\.py '
+                         r'kept[^\n]*\|\|\n\s+/usr/local/opnsense/scripts/watchdog/reset_reason\.py ichwd')
 for installer in (('install', 'install.sh'), ('pkg', 'post-install.sh')):
     with open(os.path.join(ROOT, *installer), encoding='utf-8') as handle:
-        check('%s: reset_reason.py ichwd after watchdog.sh start, where no record is kept yet' % '/'.join(installer),
+        check('%s: reset_reason.py ichwd after watchdog.sh start, where none of this boot is kept' % '/'.join(installer),
               bool(AFTER_START.search(handle.read())), True)
+
+# a record of an earlier boot (#39): an uninstall leaves it, and the next installation took it for this boot's
+EARLIER = {'boot': BOOT - 900000, 'boot_id': 'a' * 16, 'value': '0x00080800', 'bits': [], 'read_by': 'os-watchdog',
+           'watchdog': False}
+for name, record, boot, this, want in (
+        ('none kept', {}, BOOT, 'b' * 16, False),
+        ('nothing that is a record', None, BOOT, 'b' * 16, False),
+        ('this boot\'s, by its name', dict(EARLIER, boot=BOOT, boot_id='b' * 16), BOOT, 'b' * 16, True),
+        ('this boot\'s, its clock stepped since', dict(EARLIER, boot=BOOT - 14400, boot_id='b' * 16), BOOT, 'b' * 16, True),
+        ('an earlier boot\'s, by its name', EARLIER, BOOT, 'b' * 16, False),
+        ('an earlier boot\'s, whose clock said the same', dict(EARLIER, boot=BOOT), BOOT, 'b' * 16, False),
+        ('an earlier boot\'s, in a boot with no name: the plugin was not there when it started', EARLIER, BOOT, None, False),
+        ('from before boots had a name', dict(EARLIER, boot_id=None), BOOT, 'b' * 16, True)):
+    check('stands(): %s' % name, rr.stands(record, boot, this), want)
+
+rr.DMESG, rr.VM_GUEST = DMESG, 'none'          # an AMD processor again, whose chipset keeps the record
+chipset(0x00080800)
+check('kept: no record, the cause is to be read', rr.main(['reset_reason.py', 'kept']), 1)
+with open(KEPT, 'w', encoding='utf-8') as handle:
+    json.dump(EARLIER, handle)
+check('kept: the record an earlier installation left, the cause is to be read', rr.main(['reset_reason.py', 'kept']), 1)
+register(0x02000800)
+rr.main(['reset_reason.py', 'boot'])
+check('then boot: this boot\'s record in its place', (kept()['boot'], kept()['value'], kept()['watchdog']),
+      (BOOT, '0x02000800', True))
+check('kept: this boot\'s record, left alone by an update', rr.main(['reset_reason.py', 'kept']), 0)
+rr.boot_time = lambda: BOOT + 14400
+check('kept: the same after a step of the clock', rr.main(['reset_reason.py', 'kept']), 0)
+rr.boot_time = lambda: BOOT
+
+st.KEPT, was = KEPT, st.KEPT
+st.reset_reason.boot_time, st.reset_reason.kenv_get = (lambda: BOOT), KENV.get
+check('status.py, this boot\'s record: shown', (st.reset() or {}).get('value'), '0x02000800')
+with open(KEPT, 'w', encoding='utf-8') as handle:
+    json.dump(EARLIER, handle)
+check('status.py, an earlier boot\'s record: not shown as the last restart', st.reset(), None)
+with open(KEPT, 'w', encoding='utf-8') as handle:
+    handle.write('[]')
+check('status.py, no record in the file: none', st.reset(), None)
+st.KEPT = was
 
 shutil.rmtree(TOP, ignore_errors=True)
 print('%d failure(s)' % failures)

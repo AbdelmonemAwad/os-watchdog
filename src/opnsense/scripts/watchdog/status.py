@@ -166,12 +166,14 @@ def timer():
 
 
 def reset():
+    """The record of this boot's reset; None where none is kept, or the one kept is of an earlier boot, as an
+    installation before this one left it (#39)."""
     try:
         with open(KEPT, encoding='utf-8') as handle:
             record = json.load(handle)
-        return record if isinstance(record, dict) else None
     except (OSError, ValueError):
         return None
+    return record if reset_reason.stands(record, reset_reason.boot_time(), reset_reason.boot_id()) else None
 
 
 def reset_supported(driver, record):
