@@ -20,6 +20,8 @@ Why the host last reset, as its own chipset recorded it.
     reset_reason.py ichwd    once the timer's driver is loaded: on an Intel host, what ichwd said of it
     reset_reason.py mark     the mark of `boot` alone, for the installers: nothing is read
     reset_reason.py shutdown from the stop hook 24-watchdog: the line that this boot ended in order
+    reset_reason.py kept     for the installers: exit 0 where the record kept is to be left alone, 1 where
+                             there is none or it is of an earlier boot (#39)
     reset_reason.py show     what was kept at this boot, as JSON
 
 WHY. A host that resets without a shutdown leaves no dump and no log line that says why. The XGS 3300
@@ -442,6 +444,18 @@ def of_boot(record, boot, name=None):
     return bool(isinstance(record, dict) and boot) and abs(number(record.get('boot')) - number(boot)) <= 5
 
 
+def stands(record, boot, name=None):
+    """Whether the record kept tells of the boot that runs, or cannot be told from one that does. An uninstall
+    leaves the record where it is, and the boots after it write none: the next installation found it and took
+    it for this boot's (#39). A record with a name that is not this boot's is of an earlier one. So is one with
+    a name in a boot that has none: the version that named it would have named this boot too. A record with no
+    name, from before boots had one, stands: its time alone cannot tell a clock that was stepped from another
+    boot."""
+    if not isinstance(record, dict) or not record:
+        return False
+    return not record.get('boot_id') or of_boot(record, boot, name)
+
+
 def kenv_get(name):
     """A variable of the kernel's environment, or None where it is not set or kenv cannot be run."""
     try:
@@ -807,6 +821,11 @@ def at_boot():
     return 0
 
 
+def at_kept():
+    """`kept`, for the installers: 0 where the cause is not to be read, 1 where it is."""
+    return 0 if stands(kept_now(), boot_time(), boot_id()) else 1
+
+
 def show():
     try:
         with open(KEPT, 'r', encoding='utf-8') as handle:
@@ -826,9 +845,11 @@ def main(argv):
         return at_install()
     if command == 'shutdown':
         return at_shutdown()
+    if command == 'kept':
+        return at_kept()
     if command == 'show':
         return show()
-    print('usage: reset_reason.py boot|ichwd|mark|shutdown|show', file=sys.stderr)
+    print('usage: reset_reason.py boot|ichwd|mark|shutdown|kept|show', file=sys.stderr)
     print('reset_reason.py, from os-watchdog (https://github.com/AbdelmonemAwad/os-watchdog)', file=sys.stderr)
     return 0
 

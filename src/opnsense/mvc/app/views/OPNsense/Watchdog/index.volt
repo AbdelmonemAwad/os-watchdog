@@ -152,7 +152,8 @@
                 sub = (data.held_by === 'this plugin' ? "{{ lang._('by this plugin') }}" :
                        data.held_by === 'os-xgs-npu' ? "{{ lang._('by os-xgs-npu') }}" :
                        "{{ lang._('by another watchdogd') }}") +
-                      (data.timeout ? ', ' + data.timeout + ' ' + "{{ lang._('s') }}" : '');
+                      /* between the two marks: behind "os-xgs-npu" an Arabic page read "128" before the name */
+                      (data.timeout ? ', \u2068' + data.timeout + ' ' + "{{ lang._('s') }}" + '\u2069' : '');
             } else {
                 state = "{{ lang._('not armed') }}";
                 const on = data.held_by === 'os-xgs-npu' ? data.project_enabled : data.enabled;
