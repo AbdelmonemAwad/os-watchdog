@@ -12,8 +12,14 @@ Plugin Changelog
 
 1.0.9
 
-* The last restart is told of the boot that runs, and the timer's seconds
-  stay with their unit
+* The last restart the page names is the one before the boot that runs.
+  After an uninstall and a new installation it named a restart of weeks
+  before
+* With the interface in Arabic the timer's seconds stay with their unit.
+  "by os-xgs-npu, 128 s" had its 128 on the other side of the name
+* The folder of the menu entry can be read by every user after an
+  install from a page too. A web GUI that runs as another user than root
+  would not have shown the entry
 
 1.0.8
 

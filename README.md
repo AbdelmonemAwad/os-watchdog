@@ -27,9 +27,10 @@
 
 Arms the hardware watchdog of the host, so a host that stops running is reset by its own hardware instead of waiting for someone to pull the power - and reads from the chipset why the host last reset. OPNsense arms no watchdog of its own.
 
-> **1.0.8, the newest release (2026-12-31):** beside os-xgs-npu's newer watchdog the page says the time of
-> the setting ([its
-> notes](https://github.com/AbdelmonemAwad/os-watchdog/releases/tag/v1.0.8)). 1.0.7 (2026-12-29): a
+> **1.0.9, the newest release (2027-01-01):** the last restart is told of the boot that runs, also after an
+> uninstall and a new installation ([its
+> notes](https://github.com/AbdelmonemAwad/os-watchdog/releases/tag/v1.0.9)). 1.0.8 (2026-12-31): beside
+> os-xgs-npu's newer watchdog the page says the time of the setting. 1.0.7 (2026-12-29): a
 > watchdogd that has not ended when it was asked to is no longer called disarmed. 1.0.6 (2026-12-26) brought
 > the self-check.
 >
