@@ -10,6 +10,11 @@ only shows it.
 Plugin Changelog
 ================
 
+1.0.9
+
+* The last restart is told of the boot that runs, and the timer's seconds
+  stay with their unit
+
 1.0.8
 
 * os-xgs-npu starts its watchdog with 136 seconds instead of 128 from
