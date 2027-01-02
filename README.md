@@ -27,6 +27,10 @@
 
 Arms the hardware watchdog of the host, so a host that stops running is reset by its own hardware instead of waiting for someone to pull the power - and reads from the chipset why the host last reset. OPNsense arms no watchdog of its own.
 
+**How to use its page**, tab by tab, with pictures and what each value means:
+[the user guide](https://npuforge.org/docs/manual/hardware-watchdog/), and
+[the same in Arabic](https://npuforge.org/ar/manual/hardware-watchdog/).
+
 > **1.0.9, the newest release (2027-01-01):** the last restart is told of the boot that runs, also after an
 > uninstall and a new installation ([its
 > notes](https://github.com/AbdelmonemAwad/os-watchdog/releases/tag/v1.0.9)). 1.0.8 (2026-12-31): beside
